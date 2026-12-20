@@ -104,7 +104,7 @@ export const yearly = (plan) => Math.round(plan.monthly * YEARLY_MONTHS * 100) /
 export const price = (n) => (n ? `$${n.toFixed(2)}` : "Free");
 
 // Pages that stay free. Every other app page is part of a paid plan.
-export const FREE_PAGES = ["/home", "/quran", "/hadith", "/duas", "/settings", "/profile", "/help", "/rewards", "/plan", "/prizes", "/install", "/learn", "/worship", "/together", "/bookmarks", "/tools"];
+export const FREE_PAGES = ["/home", "/life", "/quran", "/hadith", "/duas", "/settings", "/profile", "/help", "/rewards", "/plan", "/prizes", "/install", "/learn", "/worship", "/together", "/bookmarks", "/tools"];
 // Only admins: every Gift video and every Surprise video (shown on /admin).
 export const ADMIN_PAGES = ["/admin", "/gifts", "/surprise"];
 // Family and class pages open for everyone, so a child or student can join

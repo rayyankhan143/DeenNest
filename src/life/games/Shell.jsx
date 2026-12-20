@@ -53,7 +53,7 @@ export function Intro({ title, emoji, steps, onStart, busy }) {
       <h2>{title}</h2>
       <ol>{steps.map((s) => <li key={s}>{s}</li>)}</ol>
       <button type="button" className="btn btn-primary lf-big" onClick={onStart} disabled={busy}>Start the shift</button>
-      <p className="small muted">A shift uses 1 energy. You keep whatever you earn.</p>
+      <p className="small muted">A shift tires you a little (if you're tired, you still practise the skill).</p>
     </div>
   );
 }

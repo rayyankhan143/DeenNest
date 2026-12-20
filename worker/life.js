@@ -1,41 +1,46 @@
-// My Life: the halal life game (src/life/). The whole game runs here, on the
-// server, so coins can't be faked and nobody can read what a choice leads to.
-// One row per player (life_games.state = JSON). Open rules in src/life/rules.js,
-// the choices and their results in worker/lifeStory*.js (server only).
+// My Life: from peasant to town leader (src/life/). Act 1, the Ottoman town.
+// The whole game runs here, on the server, so money can't be faked and nobody
+// can read what a choice leads to. One row per player (life_towns.state = JSON).
+// Open rules in src/life/rules.js, the choices in worker/lifeStory.js (server
+// only), the real prayer lock in worker/lifePrayer.js.
 //
-//   GET  /api/life?day=YYYY-MM-DD      -> my game (starts a new game day if the date moved on)
-//   POST /api/life/start {town, pet, pet_name}
-//   POST /api/life/work  {job, score}  -> one shift (1 action)
-//   POST /api/life/build {what}        -> build or grow a building (1 action + coins)
-//   POST /api/life/choose {id, option} -> today's choice
-//   POST /api/life/fix {id}            -> tawbah: go back and make a past choice right
-//   POST /api/life/pet {do, ...}       -> feed / wear (no action needed)
-//   POST /api/life/race {place}        -> the fair's pet race (fair days, 1 action)
-//   POST /api/life/legacy {child}      -> end of a life: build the family well, play on as your child
-//   POST /api/life/earn {source}       -> +1 energy for a real lesson (Quran page, Sins video)
-//   GET  /api/life/town?id=            -> a friend's or family member's town (never their choices)
-//   GET  /api/life/neighbours          -> friends and family who have a town
-//   GET  /api/life/board?scope=        -> this week's town growth (friends / everyone)
+//   GET  /api/life?day=YYYY-MM-DD    -> { lock, game } (game is null while locked)
+//   POST /api/life/start   {setting, town, look}
+//   POST /api/life/work    {job, score}     a day-job shift (tires you)
+//   POST /api/life/plant   {bed, crop}      /harvest {bed}   your plot (real clock)
+//   POST /api/life/sell    {crop, n}        to the grain merchant
+//   POST /api/life/talk    {who}            a chat (once per person per game day)
+//   POST /api/life/masjid                   join the jama'ah at a game prayer time: meet people
+//   POST /api/life/promise {do: accept|decline|keep}
+//   POST /api/life/choose  {id, option}     today's choice      /fix {id} tawbah
+//   POST /api/life/horse   {name}           /house             /marry {family}
+//   POST /api/life/stand                    stand for muhtar   /vote  hear the result
+//   POST /api/life/earn    {source}         strength back for a real lesson
+//   POST /api/life/admin   {do}             admins only: skip days, ripen, rest (for testing)
 //
-// Game days: each real day you open the game is one game day, so being away
-// for a week doesn't make you miss anything. Results of choices arrive a few
-// game days later.
-import { BONUS_MAX, BUILDINGS, CHAPTERS, CHAPTER_XP, FREE_ACTIONS, INHERIT, JOBS, LEGACY_COST, MAX_BASKETS, PETS, PET_FOOD, PET_WEAR, SEASONS, buildOpen, growthOf, isFairDay, jobOpen, seasonOf, GOODS, GOOD_KEYS, TRADE_TOWNS, TRIP_ENERGY, priceOf, shiftGoods, storeCap, townTrade } from "../src/life/rules.js";
-import { canUse } from "../src/plans.js";
-import { planOf } from "./plans.js";
+// Time: crops, strength and promises run on the real clock. A "day" for
+// choices, expenses and the story is the player's real calendar day. The town's
+// clock (day and night, game prayer times) is shared by everyone (rules.js).
+import {
+  CHILD_DAYS, CROPS, FAMILIES, FARM_TIRE, GOAL_XP, HORSE_COST, HOUSES, JOBS, LEADER_DIES_DAY, LEADER_ILL_DAY,
+  LESSONS_MAX, LESSON_STAMINA, MAHR, MARRY_KNOW, MARRY_NAME, MASJID_KNOW, MASJID_PER_DAY, NEXT_YEAR_DAYS, PEOPLE,
+  PEOPLE_KEYS, SETTINGS, SKILLS, STAMINA_MAX, TALK_KNOW, TOWNSFOLK, VOTE_AFTER, WEDDING_FEAST, bedState, bedsFor,
+  cropPrice, cropYield, gameClock, householdCost, prayerNow, seasonOf, shiftPay, shiftSkill, skillLevel, staminaAt,
+} from "../src/life/rules.js";
 import { hasProfanity } from "./community.js";
-import { BAD_DAYS, GOOD_DAYS, SEASONAL, STORY, findChoice } from "./lifeStory.js";
+import { BAD_DAYS, CAMPAIGN, GOOD_DAYS, STORY, findChoice } from "./lifeStory.js";
+import { PRAYER_TABLES, cityRoutes, lockState } from "./lifePrayer.js";
 
 export const LIFE_TABLES = [
-  `CREATE TABLE IF NOT EXISTS life_games (
+  `CREATE TABLE IF NOT EXISTS life_towns (
     user_id INTEGER PRIMARY KEY,
+    setting TEXT NOT NULL,
     town TEXT NOT NULL,
-    growth INTEGER NOT NULL DEFAULT 0,
     state TEXT NOT NULL,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP
   )`,
-  // Energy earned from real lessons. source is unique per player:
+  // Real lessons that gave strength back. source is unique per player:
   // academy:<course>:<lesson>, sin:<id>, quran:<day>:<page>.
   `CREATE TABLE IF NOT EXISTS life_energy (
     user_id INTEGER NOT NULL,
@@ -45,13 +50,7 @@ export const LIFE_TABLES = [
     PRIMARY KEY (user_id, source)
   )`,
   "CREATE INDEX IF NOT EXISTS life_energy_day ON life_energy (user_id, day)",
-  // Town growth at the start of each week (Monday, UTC), for the weekly board.
-  `CREATE TABLE IF NOT EXISTS life_week (
-    user_id INTEGER NOT NULL,
-    week TEXT NOT NULL,
-    base INTEGER NOT NULL,
-    PRIMARY KEY (user_id, week)
-  )`,
+  ...PRAYER_TABLES,
 ];
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -61,247 +60,294 @@ function dayOf(v) {
   if (!DAY_RE.test(d)) return server;
   return Math.abs(Date.parse(d + "T12:00:00Z") - Date.now()) < 1.6 * 864e5 ? d : server;
 }
-export function weekOf(now = new Date()) {
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
-  return d.toISOString().slice(0, 10);
-}
+const daysBetween = (a, b) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 864e5);
+const shiftDay = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 
-// Repeatable "random" numbers, so reloading never re-rolls a day.
+// Repeatable "random" numbers, so reloading never re-rolls anything.
 function seeded(n) {
   let a = (Number(n) || 0) * 2654435761 + 1013;
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-const hashStr = (s) => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7);
+const hashStr = (s) => [...String(s)].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7);
 const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 const firstName = (n) => String(n || "").trim().split(/\s+/)[0].slice(0, 20) || "You";
 const cleanName = (v, max) => String(v || "").trim().replace(/\s+/g, " ").slice(0, max);
 const okName = (v, min, max) => v.length >= min && v.length <= max && /^[\p{L}\p{M} '-]+$/u.test(v) && !hasProfanity(v);
 
-// Each player meets the small choices of a chapter in their own order (friends
-// can't compare "day 3's answer"); the Big Decision always comes last.
-function choiceOrder(uid, chapter, gen) {
-  const r = seeded(uid * 7 + chapter * 101 + gen * 1009);
-  const ids = STORY[chapter].small.map((c) => c.id);
-  for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
-  return ids;
-}
-const bigFor = (chapter, gen) => { const b = STORY[chapter].bigs; return b[(gen - 1) % b.length]; };
+const BOY_NAMES = ["Yusuf", "Ömer", "Ali", "Hamza", "İsmail", "Bilal", "Salih", "Zekeriya"];
+const GIRL_NAMES = ["Meryem", "Hatice", "Asiye", "Rukiye", "Esma", "Sümeyye", "Safiye", "Hafsa"];
 
-function newGame(town, day, pet, hero, look) {
-  const b = {};
-  for (const [k, def] of Object.entries(BUILDINGS)) b[k] = def.start;
+/* ---------- a new life ---------- */
+function newGame(setting, town, hero, look, day, now) {
   return {
-    v: 1, town, hero, look, day, g: 1, used: 0, coins: 30, heart: 50, rep: 50, pop: 6,
-    b, flags: {}, closedUntil: 0, pet, choices: [], choiceG: 0, pending: [], log: [],
-    chapter: 1, gen: 1, lifeDone: false, legacy: [], xp: [], seasons: [], fairG: 0, ribbons: 0,
-    shifts: 0, wear: ["none"],
+    v: 2, setting, town, hero, look, startDay: day, day, coins: 60,
+    st: STAMINA_MAX, stAt: now, skills: { farm: 0, craft: 0, trade: 0 },
+    beds: [{ crop: null }, { crop: null }], store: { onion: 0, chickpea: 0, wheat: 0 },
+    name: 50, lies: 0, kept: 0, broken: 0,
+    people: {}, prayed: [], masjid: { day, n: 0 },
+    house: 1, horse: null, spouse: null, kids: [],
+    promise: null, promiseNext: now + 20 * 60000,
+    choices: [], choiceDay: null, pending: [], log: [],
+    xp: [], lessons: { day, n: 0 }, flags: {},
+    act: 1, tries: 0, voteIdx: LEADER_DIES_DAY + VOTE_AFTER, registered: false, campaign: null, results: [],
+    lastShift: 0,
   };
 }
 
 function addLog(s, ev) {
-  s.log.push({ g: s.g, gen: s.gen, ...ev });
+  s.log.push({ d: daysBetween(s.startDay, s.day) + 1, ...ev });
   if (s.log.length > 80) s.log = s.log.slice(-80);
   return ev;
 }
-
-// What a result (now or later) does to the game.
+const know = (s, who) => s.people[who]?.k || 0;
+function addKnow(s, who, n) {
+  if (!PEOPLE[who] || !n) return;
+  const p = s.people[who] || (s.people[who] = { k: 0, t: -1 });
+  p.k = clampN(p.k + n, 0, 100);
+}
 function apply(s, eff) {
   if (eff.coins) s.coins += eff.coins;
-  if (eff.rep) s.rep = clampN(s.rep + eff.rep, 0, 100);
-  if (eff.pop) s.pop = Math.max(3, s.pop + eff.pop);
-  if (eff.flag === "closed") s.closedUntil = s.g + 4;
-  else if (eff.flag) s.flags[eff.flag] = true;
+  if (eff.name) s.name = clampN(s.name + eff.name, 0, 100);
+  if (eff.know) for (const [w, n] of Object.entries(eff.know)) addKnow(s, w, n);
+}
+const stamina = (s, now) => staminaAt(s.st, s.stAt, now);
+function setStamina(s, v, now) { s.st = clampN(v, 0, STAMINA_MAX); s.stAt = now; }
+
+/* ---------- the old muhtar and the election ---------- */
+function leaderPhase(s) {
+  const d = daysBetween(s.startDay, s.day);
+  if (s.act >= 2) return { phase: "won" };
+  if (d < LEADER_ILL_DAY) return { phase: "alive", d };
+  if (d < LEADER_DIES_DAY) return { phase: "ill", d };
+  if (d < s.voteIdx) return { phase: "campaign", d, voteIn: s.voteIdx - d };
+  return { phase: "vote", d };
 }
 
-// A new real day: one more game day, actions refilled, results that are due
-// arrive, and a small good or bad thing may happen (barakah follows the heart;
-// in Ramadan good deeds weigh more).
+// Who votes for you. Named people vote from how well they know and trust you
+// and your good name; the rest of the town from your good name, how many
+// people know you, your family and home. Dishonesty and broken promises cost
+// votes, and bought votes are found out.
+function tally(s, uid) {
+  const r = seeded(uid * 97 + s.tries * 13 + 5);
+  const named = PEOPLE_KEYS.filter((k) => k !== "rival" && k !== "muhtar");
+  const voters = named.map((k) => {
+    const score = know(s, k) * 0.6 + s.name * 0.4 - s.lies * 5 - s.broken * 3 + (s.campaign === "talk" ? 4 : 0);
+    return { who: k, yes: score >= 42 + (r() - 0.5) * 14 };
+  });
+  const knownBy = named.filter((k) => know(s, k) >= 25).length;
+  let share = 0.08 + (s.name - 50) / 70 + knownBy * 0.025 + (s.spouse ? 0.06 : 0) + (s.house - 1) * 0.04 + (s.horse ? 0.02 : 0)
+    - s.lies * 0.045 - s.broken * 0.03 + (s.campaign === "talk" ? 0.06 : 0);
+  const bought = s.campaign === "bought";
+  if (bought) share -= 0.25;
+  share = clampN(share, 0.03, 0.92);
+  const folk = clampN(Math.round(TOWNSFOLK * share + (r() - 0.5) * 4), 0, TOWNSFOLK);
+  const mine = folk + voters.filter((v) => v.yes).length;
+  const total = TOWNSFOLK + named.length + 1; // + Kadir Bey himself
+  const theirs = total - mine;
+  const why = [];
+  if (s.name >= 65) why.push("People say you are honest in trade and keep your word.");
+  else if (s.name < 45) why.push("Some people weren't sure they could trust you.");
+  if (knownBy >= 6) why.push(`${knownBy} people in town know you well.`);
+  else why.push("Many people barely know you yet. Being at the masjid and helping out is how they get to.");
+  if (s.lies) why.push(s.lies >= 3 ? "Stories of your dishonesty went round the town." : "Someone remembered a time you weren't honest.");
+  if (s.broken) why.push("People remembered a promise you didn't keep.");
+  if (s.kept >= 2) why.push("People remembered promises you kept.");
+  if (bought) why.push("The qadi found out about the money given to families. Most of them voted against you.");
+  if (s.spouse) why.push("A settled family man or woman is trusted more.");
+  return { mine, theirs, total, won: mine > theirs, voters: voters.map((v) => ({ who: v.who, name: PEOPLE[v.who].name, yes: v.yes })), folk, why };
+}
+
+/* ---------- a new real day ---------- */
 function advance(s, day, uid) {
   const events = [];
   if (day <= s.day) return events;
+  const gap = Math.min(7, daysBetween(s.day, day));
   s.day = day;
-  s.g += 1;
-  s.used = 0;
-  const due = s.pending.filter((p) => p.g <= s.g);
-  s.pending = s.pending.filter((p) => p.g > s.g);
+  const idx = daysBetween(s.startDay, day);
+  // results of earlier choices that are due
+  const due = s.pending.filter((p) => p.due <= idx);
+  s.pending = s.pending.filter((p) => p.due > idx);
   for (const p of due) {
+    if (p.kind === "repay") {
+      s.coins += p.coins;
+      addKnow(s, p.who, 4);
+      events.push(addLog(s, { kind: "good", title: "Paid back", text: `${PEOPLE[p.who].name} paid back the ${p.coins} kuruş you lent, exactly as promised.`, coins: p.coins }));
+      continue;
+    }
     const c = findChoice(p.c);
     const item = c?.options[p.o]?.later?.[p.i];
     if (!item) continue;
     apply(s, item);
-    events.push(addLog(s, { kind: "result", title: c.title, text: item.text, coins: item.coins || 0, see: { g: p.from, past: c.options[p.o].past } }));
+    events.push(addLog(s, { kind: "result", title: c.title, text: item.text, coins: item.coins || 0, see: { d: p.from + 1, past: c.options[p.o].past } }));
   }
-  const season = seasonOf(day);
-  const r = seeded(uid * 1000 + s.g + s.gen * 100000);
+  // the household eats (each day you were away too, up to a week)
+  const cost = householdCost(s) * gap;
+  s.coins = Math.max(0, s.coins - cost);
+  events.push({ kind: "home", title: "Household", text: `Bread, oil and lamp oil for your household: ${cost} kuruş.`, coins: -cost, quiet: true });
+  // a small good or bad thing (barakah follows a good name)
+  const r = seeded(uid * 1000 + idx);
   const roll = r();
-  const pGood = (0.08 + (s.heart / 100) * 0.42) * (season?.id === "ramadan" ? 1.25 : 1);
-  const pBad = 0.06 + ((100 - s.heart) / 100) * 0.3;
-  const size = 8 + Math.floor(r() * 10) + Math.min(14, Math.floor(growthOf(s.b, s.pop) / 8));
+  const pGood = 0.1 + (s.name / 100) * 0.35;
+  const pBad = 0.06 + ((100 - s.name) / 100) * 0.22;
+  const size = 8 + Math.floor(r() * 12);
   if (roll < pGood) {
     s.coins += size;
     events.push(addLog(s, { kind: "good", title: "A good day", text: GOOD_DAYS[Math.floor(r() * GOOD_DAYS.length)], coins: size }));
   } else if (roll < pGood + pBad) {
-    const loss = Math.round(size * 0.8);
+    const loss = Math.min(s.coins, Math.round(size * 0.8));
     s.coins -= loss;
     events.push(addLog(s, { kind: "bad", title: "A hard day", text: BAD_DAYS[Math.floor(r() * BAD_DAYS.length)], coins: -loss }));
   }
-  if (season?.id === "eid" && !s.seasons.includes(`eidmoney-${season.year}`)) {
-    s.seasons.push(`eidmoney-${season.year}`);
-    s.coins += 20;
-    events.push(addLog(s, { kind: "good", title: "Eid Mubarak!", text: "The village elders gave every family Eid money.", coins: 20 }));
+  // children
+  if (s.spouse && s.kids.length < CHILD_DAYS.length && daysBetween(s.spouse.day, day) >= CHILD_DAYS[s.kids.length]) {
+    const boy = r() < 0.5;
+    const list = boy ? BOY_NAMES : GIRL_NAMES;
+    const name = list[(Math.abs(hashStr(s.town)) + s.kids.length * 3) % list.length];
+    s.kids.push({ name, boy, day });
+    events.push(addLog(s, { kind: "family", title: "Alhamdulillah, a baby!", text: `${boy ? "A son" : "A daughter"} is born to your family. You name ${boy ? "him" : "her"} ${name}. Fatma Hanım, the midwife, says mother and baby are well.` }));
   }
-  if (s.pet) {
-    const drop = s.b.stable ? 8 : 15;
-    if (s.pet.fed !== day) s.pet.joy = clampN((s.pet.joy ?? 70) - drop, 0, 100);
-  }
+  leaderNews(s, events);
   return events;
 }
 
-const seasonKey = (se) => `${se.id}-${se.year}`;
-function todayChoice(s, uid, season) {
-  if (s.choiceG === s.g) return null;
-  if (season && SEASONAL[season.id] && !s.seasons.includes(seasonKey(season))) return SEASONAL[season.id];
-  if (s.lifeDone) return null;
-  const n = s.choices.filter((c) => c.gen === s.gen && c.ch === s.chapter).length;
-  if (n < STORY[s.chapter].small.length) return findChoice(choiceOrder(uid, s.chapter, s.gen)[n]);
-  if (n === STORY[s.chapter].small.length) return bigFor(s.chapter, s.gen);
-  return null;
+// The muhtar's illness and death arrive as news once.
+function leaderNews(s, events) {
+  const ph = leaderPhase(s);
+  if (["ill", "campaign", "vote"].includes(ph.phase) && !s.flags.ill) {
+    s.flags.ill = true;
+    events.push(addLog(s, { kind: "news", title: "The muhtar is ill", text: `${PEOPLE.muhtar.name}, the old muhtar, has fallen ill. People pray for him at the masjid. Some are already asking who could lead the town after him.` }));
+  }
+  if (["campaign", "vote"].includes(ph.phase) && !s.flags.died) {
+    s.flags.died = true;
+    events.push(addLog(s, { kind: "news", title: "Inna lillahi wa inna ilayhi raji'un", text: `${PEOPLE.muhtar.name} has passed away. The whole town prayed his janazah. In ${VOTE_AFTER} days the town will choose a new muhtar. Go to the konak (the muhtar's house) to stand. Kadir Bey, the rich landowner, is standing too.` }));
+  }
 }
 
-// What the app sees about a choice: never what it leads to.
-const showChoice = (c) => c && { id: c.id, art: c.art, title: c.title, text: c.text, big: !!c.big, season: !!c.season, options: c.options.map((o, i) => ({ i, label: o.label, coins: o.coins || 0 })) };
-
-function moodOf(s) {
-  const r = s.rep;
-  const lines = [];
-  if (s.b.masjid) lines.push(r >= 45 ? "The masjid is busy at every prayer." : "The masjid is quiet these days.");
-  if (s.b.stall) lines.push(r >= 50 ? "The market is happy and loud." : "Buyers walk past your stall.");
-  if (s.b.school) lines.push("Children run to the school each morning.");
-  if (s.b.madrasa) lines.push("Students recite in the madrasa courtyard.");
-  if (!lines.length) lines.push(r >= 55 ? "People smile when you pass." : r >= 40 ? "The village goes about its day." : "People whisper when you pass.");
-  return { level: r >= 60 ? "happy" : r >= 40 ? "calm" : "worried", lines };
+/* ---------- promises: people ask you for help ---------- */
+const PROMISE_ASK_MS = 6 * 3.6e6;  // an ask waits this long for an answer
+const PROMISE_DUE_MS = 24 * 3.6e6; // then you have a day to keep it
+const PROMISE_GAP_MS = 4 * 3.6e6;  // and the next ask comes a while later
+function sync(s, now, uid) {
+  const events = [];
+  const p = s.promise;
+  if (p && p.status === "ask" && now > p.until) { s.promise = null; s.promiseNext = now + PROMISE_GAP_MS; }
+  if (p && p.status === "open" && now > p.due) {
+    s.promise = null;
+    s.promiseNext = now + PROMISE_GAP_MS;
+    s.broken += 1;
+    s.name = clampN(s.name - 5, 0, 100);
+    addKnow(s, p.who, -15);
+    events.push(addLog(s, { kind: "bad", title: "A promise not kept", text: `${PEOPLE[p.who].name} waited for you. ${p.text.replace(/\.$/, "")}: you said you would, and didn't. People talk.` }));
+  }
+  if (!s.promise && now >= s.promiseNext) {
+    const r = seeded(uid * 31 + Math.floor(now / PROMISE_GAP_MS));
+    const ph = leaderPhase(s).phase;
+    const who = PEOPLE_KEYS.filter((k) => k !== "rival" && !(k === "muhtar" && ph !== "alive"));
+    const w = who[Math.floor(r() * who.length)];
+    const kinds = ["goods", "labour", "loan"];
+    const kind = kinds[Math.floor(r() * kinds.length)];
+    const P = PEOPLE[w].name;
+    let ask;
+    if (kind === "goods") {
+      const crop = ["onion", "chickpea", "wheat"][Math.floor(r() * 3)];
+      const n = 2 + Math.floor(r() * 2);
+      ask = { kind, crop, n, text: `Bring ${P} ${n} sacks of ${CROPS[crop].label.toLowerCase()}`, line: `"My family is short of ${CROPS[crop].label.toLowerCase()}. Could you bring me ${n} sacks by tomorrow? I'll pay the bazaar price."` };
+    } else if (kind === "labour") {
+      ask = { kind, tire: 20, text: `Help ${P} with heavy work`, line: `"I need strong hands for a few hours: carrying, mending, lifting. Could you come and help me by tomorrow?"` };
+    } else {
+      const coins = 20 + Math.floor(r() * 3) * 10;
+      ask = { kind, coins, text: `Lend ${P} ${coins} kuruş`, line: `"Could you lend me ${coins} kuruş until the end of the week? I'll pay back every coin, not one more, not one less."` };
+    }
+    s.promise = { id: Math.floor(now / 1000), who: w, status: "ask", until: now + PROMISE_ASK_MS, ...ask };
+  }
+  return events;
 }
+const showPromise = (p) => p && { id: p.id, who: p.who, name: PEOPLE[p.who].name, status: p.status, kind: p.kind, text: p.text, line: p.line, crop: p.crop || null, n: p.n || 0, coins: p.coins || 0, tire: p.tire || 0, until: p.status === "ask" ? p.until : p.due };
 
-// The town as anyone allowed to visit sees it: buildings, people, pet, mood,
-// the family wells. Never the choices, the coins or the heart.
-const townView = (s, season) => ({
-  town: s.town, hero: s.hero, look: s.look || "man", b: s.b, pop: s.pop, growth: growthOf(s.b, s.pop), mood: moodOf(s), pet: s.pet, g: s.g,
-  gen: s.gen, legacy: s.legacy, ribbons: s.ribbons, closed: s.closedUntil > s.g, season: season ? season.id : null,
-});
+/* ---------- today's choice ---------- */
+function choiceOrder(uid) {
+  const r = seeded(uid * 7 + 101);
+  const ids = STORY.map((c) => c.id);
+  for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+  return ids;
+}
+function todayChoice(s, uid) {
+  if (s.choiceDay === s.day) return null;
+  const ph = leaderPhase(s).phase;
+  if (ph === "campaign" && s.registered && !s.campaign) return CAMPAIGN;
+  const done = new Set(s.choices.map((c) => c.id));
+  const next = choiceOrder(uid).find((id) => !done.has(id));
+  return next ? findChoice(next) : null;
+}
+const showChoice = (c) => c && { id: c.id, art: c.art, title: c.title, text: c.text, big: !!c.big, options: c.options.map((o, i) => ({ i, label: o.label, coins: o.coins || 0 })) };
 
 function journal(s) {
-  return s.choices.filter((ch) => ch.gen === s.gen).map((ch) => {
+  return s.choices.map((ch) => {
     const c = findChoice(ch.id);
     const o = c?.options[ch.o];
-    return c && o && { id: c.id, title: c.title, picked: o.label, g: ch.g, ch: ch.ch, fixed: !!ch.fixed, note: o.note || "", ayah: o.ayah || null, hadith: o.hadith || null, big: !!c.big, season: !!c.season };
+    return c && o && { id: c.id, title: c.title, picked: o.label, d: ch.d + 1, fixed: !!ch.fixed, note: o.note || "", ayah: o.ayah || null, hadith: o.hadith || null, big: !!c.big };
   }).filter(Boolean);
 }
 
-function myView(s, uid, earned, season) {
-  const bonus = Math.min(BONUS_MAX, earned);
-  const max = FREE_ACTIONS + bonus;
-  const inChapter = s.choices.filter((c) => c.gen === s.gen && c.ch === s.chapter).length;
+// How the town feels about you (never the number itself).
+function moodOf(s) {
+  const n = s.name;
+  if (n >= 70) return "People greet you by name and stop to talk. Your word is trusted in this town.";
+  if (n >= 55) return "People nod to you in the street. Your name is a good one.";
+  if (n >= 40) return "The town goes about its day. Most people don't know much about you yet.";
+  return "People lower their voices when you pass.";
+}
+
+function goals(s) {
   return {
-    ...townView(s, season),
-    coins: s.coins,
-    day: s.day,
-    energy: { max, used: s.used, left: Math.max(0, max - s.used), earned, bonus, bonusMax: BONUS_MAX },
-    choice: showChoice(todayChoice(s, uid, season)),
-    chapter: s.chapter,
-    lifeDone: s.lifeDone,
-    choicesMade: s.lifeDone ? STORY[s.chapter].small.length + 1 : inChapter,
-    choicesTotal: STORY[s.chapter].small.length + 1,
-    log: s.log.slice(-30).reverse(),
-    journal: journal(s),
-    wear: s.wear,
-    fair: isFairDay(s.g) && s.fairG !== s.g,
-    jobs: Object.keys(JOBS).filter((j) => jobOpen(j, s.chapter, s.gen)),
-    bonuses: { ...s.flags, palms: s.b.palms },
-    today: todayGoals(s, uid, season),
-    store: { ...(s.store || {}) },
-    storeCap: storeCap(s.b),
+    marry: !!s.spouse,
+    horse: !!s.horse,
+    house: s.house >= 2,
   };
 }
 
-// The storeroom: goods from your shifts and from trading.
-const stock = (s) => { s.store = s.store || {}; return s.store; };
-const stored = (s) => GOOD_KEYS.reduce((a, g) => a + (stock(s)[g] || 0), 0);
-function addGoods(s, goods) {
-  const out = {};
-  let room = storeCap(s.b) - stored(s);
-  for (const [g, n] of Object.entries(goods)) {
-    const k = Math.max(0, Math.min(n, room));
-    if (!k) continue;
-    stock(s)[g] = (stock(s)[g] || 0) + k;
-    room -= k;
-    out[g] = k;
-  }
-  return out;
-}
-const goodsText = (o) => Object.entries(o).map(([g, n]) => `${n} ${GOODS[g].label.toLowerCase()}`).join(" and ");
-// Today's caravan trips: { day, towns: { id: { b: {good: n bought}, s: {good: n sold} } } }.
-const tripsOf = (s) => { if (!s.trips || s.trips.day !== s.day) s.trips = { day: s.day, towns: {} }; return s.trips; };
-
-// Three small goals a day; doing all three pays a little (more on a streak).
-export const DAILY_COINS = 5;
-const dayBefore = (d) => new Date(Date.parse(d + "T12:00:00Z") - 864e5).toISOString().slice(0, 10);
-function todayGoals(s, uid, season) {
-  const talked = !todayChoice(s, uid, season);
-  const worked = s.workDay === s.day;
-  const fed = !s.pet || s.pet.fed === s.day;
-  const claimed = s.dailyDay === s.day;
-  const streak = claimed || s.dailyDay === dayBefore(s.day) ? s.streak || 0 : 0;
-  return { talked, worked, fed, claimed, streak, reward: DAILY_COINS + Math.min(5, streak) };
-}
-
-// Coins for one shift: effort first (the mini-game score), then the farm and
-// the town, then your good name.
-function shiftPay(s, job, score) {
-  const n = clampN(Math.round(Number(score) || 0), 0, MAX_BASKETS);
-  const f = s.flags;
-  const parts = [[job === "farmer" ? "Baskets harvested" : job === "baker" ? "Bread baked" : "Customers served", 12 + Math.round(n * 1.2)]];
-  if (job === "farmer") {
-    parts.push(["Your palms", s.b.palms]);
-    if (s.b.orchard) parts.push(["Your orchard", s.b.orchard * 2]);
-    if (f.oldman) parts.push(["The old man's watering trick", 2]);
-  }
-  if (job === "baker") {
-    if (s.b.oven) parts.push(["Bakery oven", 4]);
-    if (s.b.mill) parts.push(["The mill", 3]);
-    if (f.recipe) parts.push(["Your master's recipes", 2]);
-  }
-  if (job === "merchant") {
-    if (s.b.inn) parts.push(["Caravan inn", 4]);
-    parts.push(["Your trade", 2 + s.b.house]);
-  }
-  if (s.b.stall) parts.push(["Market stall", 3]);
-  if (f.school) parts.push(["School families buy from you", 3]);
-  if (f.patron) parts.push(["The patron's orders", 3]);
-  if (f.governor) parts.push(["The governor's trust", 3]);
-  if (f.guesthouse) parts.push(["Caravans stop in your village", 3]);
-  let total = parts.reduce((a, [, v]) => a + v, 0);
-  const name = 0.8 + clampN(s.rep, 0, 100) / 250; // good name: 0.8x to 1.2x
-  const closed = s.closedUntil > s.g;
-  total = Math.round(total * name * (closed ? 0.6 : 1));
-  return { total, parts, closed, score: n };
+function myView(s, uid, now) {
+  const st = stamina(s, now);
+  const ph = leaderPhase(s);
+  const gday = gameClock(now).day;
+  return {
+    setting: s.setting, town: s.town, hero: s.hero, look: s.look, act: s.act, title: s.act >= 2 ? "Muhtar" : null,
+    day: daysBetween(s.startDay, s.day) + 1, coins: s.coins,
+    stamina: { now: Math.floor(st), max: STAMINA_MAX, full: st >= STAMINA_MAX ? 0 : now + ((STAMINA_MAX - st) / 20) * 3.6e6 },
+    skills: Object.fromEntries(Object.keys(SKILLS).map((k) => [k, { xp: s.skills[k] || 0, level: skillLevel(s.skills[k] || 0) }])),
+    beds: s.beds.map((b) => ({ crop: b.crop, at: b.at || 0, ...bedState(b, now) })),
+    store: { ...s.store },
+    prices: Object.fromEntries(Object.keys(CROPS).map((k) => [k, cropPrice(k, s.day)])),
+    people: Object.fromEntries(PEOPLE_KEYS.map((k) => [k, { k: know(s, k), talked: s.people[k]?.t === gday }])),
+    prayed: s.prayed.filter((x) => x.startsWith(`${gday}-`)).map((x) => x.split("-")[1]),
+    masjidLeft: Math.max(0, MASJID_PER_DAY - (s.masjid.day === s.day ? s.masjid.n : 0)),
+    house: s.house, horse: s.horse, spouse: s.spouse, kids: s.kids,
+    goals: goals(s),
+    promise: showPromise(s.promise),
+    choice: showChoice(todayChoice(s, uid)),
+    leader: { ...ph, registered: s.registered, tries: s.tries, results: s.results.slice(-3) },
+    mood: moodOf(s),
+    log: s.log.slice(-30).reverse(),
+    journal: journal(s),
+    jobs: Object.keys(JOBS).filter((j) => !JOBS[j].needs || s[JOBS[j].needs]),
+    lessons: { used: s.lessons.day === s.day ? s.lessons.n : 0, max: LESSONS_MAX },
+    household: householdCost(s),
+    season: seasonOf(s.day)?.id || null,
+  };
 }
 
 export function lifeRoutes({ json, readJson, currentUser }) {
   async function load(env, uid) {
-    const r = await env.DB.prepare("SELECT state FROM life_games WHERE user_id = ?").bind(uid).first();
+    const r = await env.DB.prepare("SELECT state FROM life_towns WHERE user_id = ?").bind(uid).first();
     if (!r) return null;
     try { return JSON.parse(r.state); } catch { return null; }
   }
   async function save(env, uid, s) {
-    await env.DB.prepare("UPDATE life_games SET state = ?, town = ?, growth = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?")
-      .bind(JSON.stringify(s), s.town, growthOf(s.b, s.pop), uid).run();
+    await env.DB.prepare("UPDATE life_towns SET state = ?, town = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?").bind(JSON.stringify(s), s.town, uid).run();
   }
-  const earnedToday = async (env, uid, day) =>
-    (await env.DB.prepare("SELECT COUNT(*) AS n FROM life_energy WHERE user_id = ? AND day = ?").bind(uid, day).first())?.n || 0;
 
-  // Academy lessons passed in the last 20 hours count by themselves.
-  async function scanAcademy(env, uid, day) {
+  // Lessons passed in DeenNest give strength back (up to LESSONS_MAX a day).
+  async function lessons(env, uid, s, day, now) {
     try {
       await env.DB.prepare(
         `INSERT OR IGNORE INTO life_energy (user_id, source, day)
@@ -309,284 +355,350 @@ export function lifeRoutes({ json, readJson, currentUser }) {
             WHERE user_id = ? AND passed_at >= datetime('now', '-20 hours')`
       ).bind(day, uid).run();
     } catch { /* academy tables not made yet */ }
+    const n = (await env.DB.prepare("SELECT COUNT(*) AS n FROM life_energy WHERE user_id = ? AND day = ?").bind(uid, day).first())?.n || 0;
+    if (s.lessons.day !== day) s.lessons = { day, n: 0 };
+    const add = Math.min(LESSONS_MAX, n) - s.lessons.n;
+    if (add > 0) {
+      s.lessons.n += add;
+      setStamina(s, stamina(s, now) + add * LESSON_STAMINA, now);
+      return [{ kind: "good", title: "Strength from learning", text: `You finished ${add === 1 ? "a lesson" : `${add} lessons`} in DeenNest today. You feel fresh again.`, quiet: false }];
+    }
+    return [];
   }
 
-  // Every game route: logged in, plan allows /life, game loaded and moved to today.
-  // Admins can look at a season out of its time: ?season=ramadan|eid|hajj.
-  function game(fn, { needGame = true } = {}) {
+  // Every game route: logged in, not in a real prayer time, game loaded and
+  // moved on to now. Free for everyone for now (owner, Dec 2026).
+  function game(fn, { needGame = true, read = false } = {}) {
     return async (request, env) => {
       const user = await currentUser(request, env);
       if (!user) return json({ error: "Please log in." }, 401);
-      if (!canUse("/life", await planOf(env, user))) return json({ error: "My Life is part of Plus.", code: "plan" }, 403);
+      const now = Date.now();
+      const lock = await lockState(env, user.id, now);
+      if (lock.needCity || lock.locked) {
+        if (read) return json({ ok: true, lock, game: null, now });
+        return json({ error: lock.needCity ? "Choose your city first." : `It's ${lock.label} time. The game opens again after the prayer.`, code: lock.needCity ? "city" : "prayer", lock }, 423);
+      }
       const url = new URL(request.url);
       const body = request.method === "POST" ? (await readJson(request)) || {} : {};
       const day = dayOf(body.day || url.searchParams.get("day"));
-      const want = url.searchParams.get("season");
-      const season = user.role === "admin" && SEASONS[want] ? { id: want, year: 0 } : seasonOf(day);
       let s = await load(env, user.id);
       if (!s && needGame) return json({ error: "Start your life first.", code: "nogame" }, 404);
       let events = [];
       if (s) {
-        await env.DB.prepare("INSERT OR IGNORE INTO life_week (user_id, week, base) VALUES (?, ?, ?)").bind(user.id, weekOf(), growthOf(s.b, s.pop)).run();
         events = advance(s, day, user.id);
+        events.push(...sync(s, now, user.id));
+        events.push(...(await lessons(env, user.id, s, day, now)));
+        leaderNews(s, events);
       }
-      const out = await fn({ request, env, user, body, url, day, s, events, season });
+      const out = await fn({ request, env, user, body, url, day, s, events, now });
       if (out instanceof Response) return out;
       s = out.s ?? s;
       if (s) await save(env, user.id, s);
-      const earned = s ? await earnedToday(env, user.id, day) : 0;
-      return json({ ok: true, ...out.extra, events, game: s ? myView(s, user.id, earned, season) : null });
+      return json({ ok: true, ...out.extra, events, lock, now, game: s ? myView(s, user.id, now) : null });
     };
   }
-
-  const spend = (s, earned) => {
-    const max = FREE_ACTIONS + Math.min(BONUS_MAX, earned);
-    if (s.used >= max) return false;
-    s.used += 1;
-    return true;
-  };
-  const noEnergy = () => json({ error: "No energy left today. Finish a lesson in the app for more, or come back tomorrow.", code: "energy" }, 409);
-
-  async function canVisit(env, me, id) {
-    if (me.id === id || me.role === "admin") return true;
-    const f = await env.DB.prepare("SELECT 1 FROM friendships WHERE status = 'accepted' AND ((user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?))").bind(me.id, id, id, me.id).first();
-    if (f) return true;
-    try {
-      const fam = await env.DB.prepare("SELECT 1 FROM family_members a JOIN family_members b ON a.family_id = b.family_id WHERE a.user_id = ? AND b.user_id = ?").bind(me.id, id).first();
-      return !!fam;
-    } catch { return false; }
-  }
-  const CIRCLE = `SELECT CASE WHEN user_id = ?1 THEN friend_id ELSE user_id END FROM friendships WHERE status = 'accepted' AND (user_id = ?1 OR friend_id = ?1)
-            UNION SELECT b.user_id FROM family_members a JOIN family_members b ON a.family_id = b.family_id WHERE a.user_id = ?1 AND b.user_id != ?1`;
-  const all = async (stmt) => { try { return (await stmt.all()).results || []; } catch { return []; } };
-
-  // Towns to trade with: the far-away towns, plus friends' and family's towns.
-  async function tradeTowns(env, user) {
-    const out = Object.entries(TRADE_TOWNS).map(([id, t]) => ({ id, ...t, far: true }));
-    const rows = await all(env.DB.prepare(
-      `SELECT g.user_id AS id, u.name, g.town, g.state FROM life_games g JOIN users u ON u.id = g.user_id
-        WHERE g.user_id IN (${CIRCLE}) ORDER BY g.growth DESC LIMIT 20`
-    ).bind(user.id));
-    for (const r of rows) {
-      let b = {};
-      try { b = JSON.parse(r.state).b || {}; } catch { /* skip */ }
-      const tt = townTrade(b, r.id);
-      out.push({ id: `u${r.id}`, name: r.town, owner: firstName(r.name), emoji: "🏡", blurb: `${firstName(r.name)}'s village.`, ...tt });
-    }
-    return out;
-  }
-  async function market(env, user, s, day, towns) {
-    const list = towns || (await tradeTowns(env, user));
-    const trips = tripsOf(s);
-    return {
-      day,
-      towns: list.map((t) => {
-        const trip = trips.towns[t.id];
-        const prices = {};
-        for (const g of GOOD_KEYS) prices[g] = { buy: priceOf(g, t, day, "buy", trip?.b[g] || 0, s.rep, !!s.b.inn), sell: priceOf(g, t, day, "sell", trip?.s[g] || 0, s.rep, !!s.b.inn) };
-        return { id: t.id, name: t.name, emoji: t.emoji, blurb: t.blurb, owner: t.owner || null, makes: t.makes, wants: t.wants, here: !!trip, prices };
-      }),
-    };
-  }
+  const tired = (what) => json({ error: `You're too tired to ${what}. Rest a while (strength comes back by itself), or finish a lesson in DeenNest.`, code: "tired" }, 409);
+  const poor = (n) => json({ error: `You need ${n} kuruş for that.`, code: "coins" }, 400);
 
   return {
-    "GET /api/life": game(async ({ env, user, day, s }) => {
-      if (s) await scanAcademy(env, user.id, day);
-      return {};
-    }, { needGame: false }),
+    ...cityRoutes({ json, readJson, currentUser }),
 
-    "POST /api/life/start": game(async ({ env, user, body, day, s }) => {
+    "GET /api/life": game(async () => ({}), { needGame: false, read: true }),
+
+    "POST /api/life/start": game(async ({ env, user, body, day, s, now }) => {
       if (s) return json({ error: "You already have a life going." }, 409);
+      const setting = SETTINGS[body.setting]?.open ? body.setting : null;
+      if (!setting) return json({ error: "That setting isn't open yet." }, 400);
       const town = cleanName(body.town, 24);
-      if (!okName(town, 2, 24)) return json({ error: "Give your village a name of 2 to 24 letters." }, 400);
-      const kind = PETS[body.pet] ? body.pet : null;
-      const name = cleanName(body.pet_name, 16);
-      if (!kind) return json({ error: "Pick a pet." }, 400);
-      if (!okName(name, 1, 16)) return json({ error: "Give your pet a name (letters only)." }, 400);
+      if (!okName(town, 2, 24)) return json({ error: "Give your town a name of 2 to 24 letters." }, 400);
       const look = body.look === "woman" ? "woman" : "man";
-      const g = newGame(town, day, { kind, name, joy: 80, fed: null, wear: "none" }, firstName(user.name), look);
-      addLog(g, { kind: "start", title: "A new life begins", text: `${g.hero} starts out as a young farmer in ${town}, with three date palms, a small house and ${name} the ${PETS[kind].label.toLowerCase()}.` });
-      await env.DB.prepare("INSERT INTO life_games (user_id, town, growth, state) VALUES (?, ?, ?, ?)").bind(user.id, town, growthOf(g.b, g.pop), JSON.stringify(g)).run();
+      const g = newGame(setting, town, firstName(user.name), look, day, now);
+      addLog(g, { kind: "start", title: "A new life begins", text: `${g.hero} starts out in ${town} with a one-room house, a small plot, 60 kuruş and two strong hands. Somewhere in the big house on the hill, old ${PEOPLE.muhtar.name} leads the town.` });
+      await env.DB.prepare("INSERT INTO life_towns (user_id, setting, town, state) VALUES (?, ?, ?, ?)").bind(user.id, setting, town, JSON.stringify(g)).run();
       return { s: g };
     }, { needGame: false }),
 
-    "POST /api/life/work": game(async ({ env, user, body, day, s, events }) => {
-      const job = JOBS[body.job] ? body.job : "farmer";
-      if (!jobOpen(job, s.chapter, s.gen)) return json({ error: "You haven't learned that trade yet." }, 400);
-      if (!spend(s, await earnedToday(env, user.id, day))) return noEnergy();
-      const pay = shiftPay(s, job, body.score);
-      s.coins += pay.total;
-      s.shifts += 1;
-      s.workDay = day;
-      const what = job === "farmer" ? `harvested ${pay.score} basket${pay.score === 1 ? "" : "s"} of dates` : job === "baker" ? `baked ${pay.score} good loa${pay.score === 1 ? "f" : "ves"}` : `served ${pay.score} customer${pay.score === 1 ? "" : "s"}`;
-      const got = addGoods(s, shiftGoods(job, pay.score, s.b));
-      const extra = Object.keys(got).length ? ` ${goodsText(got)[0].toUpperCase()}${goodsText(got).slice(1)} went into your storeroom, ready for the caravan.` : "";
-      events.push(addLog(s, { kind: "work", title: `A day as a ${JOBS[job].label.toLowerCase()}`, text: `You ${what}.${extra}`, coins: pay.total }));
-      return { extra: { pay } };
+    // A day-job shift. Tired? You still help out and learn, but don't get paid.
+    "POST /api/life/work": game(async ({ body, s, events, now }) => {
+      const job = JOBS[body.job] ? body.job : null;
+      if (!job) return json({ error: "Unknown job." }, 400);
+      const J = JOBS[job];
+      if (J.needs && !s[J.needs]) return json({ error: "You need a horse for carting." }, 400);
+      const gap = J.game ? 30000 : 15000;
+      if (now - (s.lastShift || 0) < gap) return json({ error: "One shift at a time." }, 429);
+      s.lastShift = now;
+      const st = stamina(s, now);
+      const score = J.game ? body.score : 12;
+      const paid = st >= J.tire;
+      const pay = shiftPay(job, score, s.skills[J.skill] || 0, s.name);
+      const xp = shiftSkill(pay.score);
+      s.skills[J.skill] = (s.skills[J.skill] || 0) + xp;
+      addKnow(s, J.boss, 1);
+      if (paid) {
+        setStamina(s, st - J.tire, now);
+        s.coins += pay.total;
+        events.push(addLog(s, { kind: "work", title: `A shift: ${J.label}`, text: `You worked hard and earned ${pay.total} kuruş.`, coins: pay.total, quiet: true }));
+      } else {
+        events.push({ kind: "work", title: "Too tired to earn", text: `You were too tired for a paid shift, so you helped ${PEOPLE[J.boss].name} and watched how it's done. No pay, but your ${SKILLS[J.skill].label.toLowerCase()} got better.`, quiet: true });
+      }
+      return { extra: { pay: { ...pay, total: paid ? pay.total : 0, paid, xp, skill: J.skill } } };
     }),
 
-    "POST /api/life/build": game(async ({ env, user, body, day, s, events }) => {
-      const what = String(body.what || "");
-      const def = BUILDINGS[what];
-      if (!def) return json({ error: "Unknown building." }, 400);
-      if (!buildOpen(def, s.chapter, s.gen)) return json({ error: "That isn't open yet." }, 400);
-      const lvl = s.b[what] || 0;
-      if (lvl >= def.max) return json({ error: "That's built as far as it goes." }, 400);
-      const cost = def.cost(lvl);
-      if (s.coins < cost) return json({ error: `You need ${cost} coins for that.` }, 400);
-      if (!spend(s, await earnedToday(env, user.id, day))) return noEnergy();
-      s.coins -= cost;
-      s.b[what] = lvl + 1;
-      if (def.pop) s.pop += def.pop;
-      events.push(addLog(s, { kind: "build", title: "You built something", text: `${def.emoji} ${def.label}${def.max > 1 ? ` (${lvl + 1})` : ""} is ready.`, coins: -cost }));
+    "POST /api/life/plant": game(async ({ body, s, now }) => {
+      const i = Number(body.bed);
+      const crop = CROPS[body.crop] ? body.crop : null;
+      if (!crop || !Number.isInteger(i) || i < 0 || i >= s.beds.length) return json({ error: "Pick a bed and a crop." }, 400);
+      const st = bedState(s.beds[i], now).stage;
+      if (st !== "empty" && st !== "spoiled") return json({ error: "Something is already growing there." }, 409);
+      if (s.coins < CROPS[crop].seed) return poor(CROPS[crop].seed);
+      if (stamina(s, now) < FARM_TIRE) return tired("dig");
+      setStamina(s, stamina(s, now) - FARM_TIRE, now);
+      s.coins -= CROPS[crop].seed;
+      s.beds[i] = { crop, at: now };
+      s.skills.farm += 3;
       return {};
     }),
 
-    "POST /api/life/choose": game(async ({ env, user, body, s, events, season }) => {
-      const c = todayChoice(s, user.id, season);
+    "POST /api/life/harvest": game(async ({ body, s, events, now }) => {
+      const i = Number(body.bed);
+      const b = s.beds[i];
+      if (!b?.crop) return json({ error: "Nothing to harvest there." }, 400);
+      const { stage } = bedState(b, now);
+      if (stage === "sprout" || stage === "growing") return json({ error: "Not ripe yet." }, 409);
+      if (stage !== "spoiled" && stamina(s, now) < FARM_TIRE) return tired("harvest");
+      const n = cropYield(b.crop, s.skills.farm, stage);
+      if (stage !== "spoiled") setStamina(s, stamina(s, now) - FARM_TIRE, now);
+      s.store[b.crop] = (s.store[b.crop] || 0) + n;
+      s.skills.farm += n ? 8 : 0;
+      const C = CROPS[b.crop];
+      events.push({ kind: "farm", quiet: true, title: "Harvest", text: n ? `${n} sacks of ${C.label.toLowerCase()} went into your storeroom.${stage === "late" ? " Some had spoiled: you came late." : ""}` : `The ${C.label.toLowerCase()} had rotted. You cleared the bed.` });
+      s.beds[i] = { crop: null };
+      return { extra: { got: n } };
+    }),
+
+    "POST /api/life/sell": game(async ({ body, s, events }) => {
+      const crop = CROPS[body.crop] ? body.crop : null;
+      const n = clampN(Math.round(Number(body.n) || 1), 1, 50);
+      if (!crop) return json({ error: "Unknown crop." }, 400);
+      if ((s.store[crop] || 0) < n) return json({ error: `You only have ${s.store[crop] || 0}.` }, 400);
+      const each = Math.round(cropPrice(crop, s.day) * (1 + skillLevel(s.skills.trade) * 0.02));
+      s.store[crop] -= n;
+      s.coins += each * n;
+      s.skills.trade += n;
+      addKnow(s, "grain", 1);
+      events.push({ kind: "trade", quiet: true, title: "Sold", text: `${n} ${CROPS[crop].label.toLowerCase()} for ${each * n} kuruş.`, coins: each * n });
+      return {};
+    }),
+
+    // A chat. The first time you meet someone counts most.
+    "POST /api/life/talk": game(async ({ body, s, now }) => {
+      const who = PEOPLE[body.who] ? body.who : null;
+      if (!who) return json({ error: "Who?" }, 400);
+      if (who === "muhtar" && leaderPhase(s).phase !== "alive" && leaderPhase(s).phase !== "ill") return json({ error: "He has passed away." }, 409);
+      const gday = gameClock(now).day;
+      const p = s.people[who] || (s.people[who] = { k: 0, t: -1 });
+      const first = !p.k;
+      if (p.t === gday) return { extra: { said: null, first: false } };
+      p.t = gday;
+      addKnow(s, who, first ? 5 : TALK_KNOW);
+      return { extra: { first } };
+    }),
+
+    // Join the jama'ah at one of the game's prayer times. No strength and no
+    // money for it: salah is worship, not a game. Afterwards you meet people.
+    "POST /api/life/masjid": game(async ({ user, s, events, now }) => {
+      const clock = gameClock(now);
+      const pr = prayerNow(clock.min);
+      if (!pr) return json({ error: "There's no jama'ah right now. Come back at the next prayer time." }, 409);
+      const key = `${clock.day}-${pr.id}`;
+      if (s.prayed.includes(key)) return json({ error: "You've prayed this one with the jama'ah already." }, 409);
+      s.prayed.push(key);
+      if (s.prayed.length > 30) s.prayed = s.prayed.slice(-30);
+      if (s.masjid.day !== s.day) s.masjid = { day: s.day, n: 0 };
+      if (s.masjid.n >= MASJID_PER_DAY) return { extra: { met: [], text: `You prayed ${pr.label} with the jama'ah. The courtyard is quiet; everyone has gone home.` } };
+      s.masjid.n += 1;
+      const r = seeded(user.id * 17 + clock.day * 5 + hashStr(pr.id));
+      const pool = PEOPLE_KEYS.filter((k) => k !== "imam" && !(k === "muhtar" && leaderPhase(s).phase !== "alive")).sort((a, b) => know(s, a) - know(s, b) + (r() - 0.5) * 30);
+      const met = ["imam", ...pool.slice(0, 2)];
+      met.forEach((k, i) => addKnow(s, k, i === 0 ? 2 : MASJID_KNOW));
+      const names = met.slice(1).map((k) => PEOPLE[k].name);
+      events.push(addLog(s, { kind: "masjid", quiet: true, title: `${pr.label} with the jama'ah`, text: `After the prayer you sat with ${names.join(" and ")} in the courtyard.` }));
+      return { extra: { met: met.slice(1).map((k) => ({ who: k, name: PEOPLE[k].name, role: PEOPLE[k].role })), prayer: pr.label } };
+    }),
+
+    "POST /api/life/promise": game(async ({ body, s, events, now }) => {
+      const p = s.promise;
+      if (!p || p.id !== Number(body.id)) return json({ error: "That request is gone." }, 409);
+      const P = PEOPLE[p.who].name;
+      if (body.do === "decline" && p.status === "ask") {
+        s.promise = null;
+        s.promiseNext = now + PROMISE_GAP_MS;
+        return { extra: { said: `"No matter, thank you for telling me straight," says ${P}.` } };
+      }
+      if (body.do === "accept" && p.status === "ask") {
+        p.status = "open";
+        p.due = now + PROMISE_DUE_MS;
+        return { extra: { said: `"Thank you! I'll be waiting," says ${P}.` } };
+      }
+      if (body.do === "keep" && p.status === "open") {
+        if (p.kind === "goods") {
+          if ((s.store[p.crop] || 0) < p.n) return json({ error: `You need ${p.n} sacks of ${CROPS[p.crop].label.toLowerCase()}. Grow them on your plot.` }, 400);
+          s.store[p.crop] -= p.n;
+          s.coins += cropPrice(p.crop, s.day) * p.n;
+        } else if (p.kind === "labour") {
+          if (stamina(s, now) < p.tire) return tired("help today");
+          setStamina(s, stamina(s, now) - p.tire, now);
+        } else if (p.kind === "loan") {
+          if (s.coins < p.coins) return poor(p.coins);
+          s.coins -= p.coins;
+          s.pending.push({ kind: "repay", due: daysBetween(s.startDay, s.day) + 3, who: p.who, coins: p.coins });
+        }
+        s.kept += 1;
+        s.name = clampN(s.name + 3, 0, 100);
+        addKnow(s, p.who, 12);
+        s.promise = null;
+        s.promiseNext = now + PROMISE_GAP_MS;
+        events.push(addLog(s, { kind: "good", title: "A promise kept", text: `You kept your word to ${P}. "May Allah reward you," ${P.split(" ")[0]} says. People notice these things.` }));
+        return {};
+      }
+      return json({ error: "That isn't possible now." }, 409);
+    }),
+
+    "POST /api/life/choose": game(async ({ user, body, s, events }) => {
+      const c = todayChoice(s, user.id);
       if (!c || c.id !== body.id) return json({ error: "That choice isn't open today." }, 409);
       const oi = Number(body.option);
       const o = c.options[oi];
       if (!o) return json({ error: "Pick one of the options." }, 400);
-      s.choices.push({ id: c.id, o: oi, g: s.g, ch: c.season ? 0 : s.chapter, gen: s.gen });
-      if (c.season) s.seasons.push(seasonKey(season));
-      s.choiceG = s.g;
-      s.coins += o.coins || 0;
-      s.heart = clampN(s.heart + (o.heart || 0), 0, 100);
-      if (o.rep) s.rep = clampN(s.rep + o.rep, 0, 100);
-      // Results come back later. A pair of chance results (p / else): one is picked now, quietly.
-      const r = seeded(user.id * 31 + hashStr(c.id) + s.gen * 7);
+      const idx = daysBetween(s.startDay, s.day);
+      s.choices.push({ id: c.id, o: oi, d: idx });
+      s.choiceDay = s.day;
+      s.coins = Math.max(0, s.coins + (o.coins || 0));
+      apply(s, { name: o.name, know: o.know });
+      if (o.lie) s.lies += o.lie;
+      if (c.id === CAMPAIGN.id) s.campaign = o.campaign ? "talk" : o.lie === 2 ? "bought" : "promised";
+      const r = seeded(user.id * 31 + hashStr(c.id));
       let hit = false;
       (o.later || []).forEach((item, i) => {
         if (item.p != null && !item.else) { if (r() < item.p) hit = true; else return; }
         if (item.else && hit) return;
-        s.pending.push({ g: s.g + item.d, c: c.id, o: oi, i, from: s.g });
+        s.pending.push({ due: idx + item.d, c: c.id, o: oi, i, from: idx });
       });
-      // No score after a choice: just what you chose.
       events.push(addLog(s, { kind: "choice", title: c.title, text: `You ${o.past}.`, coins: o.coins || 0 }));
-      let xp = 0;
-      if (c.big) {
-        const key = `${s.gen}-${s.chapter}`;
-        if (!s.xp.includes(key)) {
-          s.xp.push(key);
-          xp = CHAPTER_XP;
-          await env.DB.prepare("UPDATE users SET xp = xp + ? WHERE id = ?").bind(xp, user.id).run();
-        }
-        const ch = CHAPTERS[s.chapter - 1];
-        events.push(addLog(s, { kind: "chapter", title: `Chapter ${ch.n} complete: ${ch.title}`, text: `+${CHAPTER_XP} XP.` + (s.chapter < CHAPTERS.length ? ` Tomorrow a new chapter begins: ${CHAPTERS[s.chapter].title}. You are now: ${CHAPTERS[s.chapter].stage}.` : " Your life's work is done. Build the family well, and your child carries on in your village.") }));
-        if (s.chapter < CHAPTERS.length) s.chapter += 1;
-        else s.lifeDone = true;
-      }
-      return { extra: { xp } };
-    }),
-
-    // Tawbah: go back, admit it and put it right. It costs coins, the heart
-    // heals, and harm that hasn't happened yet is stopped.
-    // All three daily goals done: claim the day's coins once.
-    "POST /api/life/daily": game(async ({ user, day, s, events, season }) => {
-      const g = todayGoals(s, user.id, season);
-      if (g.claimed) return json({ error: "You've had today's reward." }, 409);
-      if (!g.talked || !g.worked || !g.fed) return json({ error: "Finish all three of today's goals first." }, 409);
-      s.streak = g.streak + 1;
-      s.dailyDay = day;
-      s.coins += g.reward;
-      events.push(addLog(s, { kind: "good", title: "A full day", text: `You talked, worked and cared for ${s.pet ? s.pet.name : "your home"}. Day ${s.streak} in a row.`, coins: g.reward }));
       return {};
     }),
 
+    // Tawbah: go back, admit it and put it right. It costs money, people
+    // forgive a little, and harm that hasn't happened yet is stopped.
     "POST /api/life/fix": game(async ({ body, s, events }) => {
-      const ch = s.choices.find((x) => x.id === body.id && x.gen === s.gen);
+      const ch = s.choices.find((x) => x.id === body.id);
       if (!ch) return json({ error: "Not found." }, 404);
       const c = findChoice(ch.id);
       const o = c?.options[ch.o];
       if (ch.fixed) return json({ error: "You already made this right." }, 409);
       if (!o?.fix) return { extra: { clean: true, text: "There's nothing to make right here. Your heart can rest." } };
-      if (s.coins < o.fix.cost) return json({ error: `Making this right costs ${o.fix.cost} coins. Work a little first.` }, 400);
+      if (s.coins < o.fix.cost) return json({ error: `Making this right costs ${o.fix.cost} kuruş. Work a little first.` }, 400);
       s.coins -= o.fix.cost;
       ch.fixed = true;
-      s.heart = clampN(s.heart - (o.heart || 0) + 3, 0, 100);
-      s.rep = clampN(s.rep + 3, 0, 100);
+      if (o.lie) s.lies = Math.max(0, s.lies - o.lie);
+      s.name = clampN(s.name + 3, 0, 100);
+      if (c.id === CAMPAIGN.id) s.campaign = "fixed";
       s.pending = s.pending.filter((p) => {
         if (p.c !== ch.id) return true;
         const item = c.options[p.o].later[p.i];
-        return (item.coins || 0) >= 0 && (item.rep || 0) >= 0 && (item.pop || 0) >= 0 && item.flag !== "closed";
+        return (item.coins || 0) >= 0 && (item.name || 0) >= 0 && !Object.values(item.know || {}).some((n) => n < 0);
       });
       events.push(addLog(s, { kind: "fix", title: "You made it right", text: o.fix.text, coins: -o.fix.cost }));
       return { extra: { clean: false, text: o.fix.text } };
     }),
 
-    "POST /api/life/pet": game(async ({ body, day, s, events }) => {
-      const p = s.pet;
-      if (!p) return json({ error: "No pet." }, 400);
-      if (body.do === "feed") {
-        if (p.fed === day) return json({ error: `${p.name} has eaten today.` }, 409);
-        if (s.coins < PET_FOOD) return json({ error: "Not enough coins for food." }, 400);
-        s.coins -= PET_FOOD;
-        p.fed = day;
-        p.joy = clampN((p.joy ?? 70) + 30, 0, 100);
-        return { extra: { said: `${p.name} loved it!` } };
-      }
-      if (body.do === "wear") {
-        const w = String(body.wear || "");
-        if (!PET_WEAR[w]) return json({ error: "Unknown." }, 400);
-        if (!s.wear.includes(w)) {
-          if (s.coins < PET_WEAR[w].cost) return json({ error: `That costs ${PET_WEAR[w].cost} coins.` }, 400);
-          s.coins -= PET_WEAR[w].cost;
-          s.wear.push(w);
-          events.push(addLog(s, { kind: "pet", title: "Something new", text: `You bought ${p.name} a ${PET_WEAR[w].label.toLowerCase()}.`, coins: -PET_WEAR[w].cost }));
-        }
-        p.wear = w;
-        return {};
-      }
-      return json({ error: "Unknown." }, 400);
-    }),
-
-    // The fair's pet race, on fair days. The race is played in the app; a
-    // happy, well-fed pet gets a small head start there.
-    "POST /api/life/race": game(async ({ env, user, body, day, s, events }) => {
-      if (!isFairDay(s.g) || s.fairG === s.g) return json({ error: "The fair isn't on today." }, 409);
-      if (!spend(s, await earnedToday(env, user.id, day))) return noEnergy();
-      const place = clampN(Math.round(Number(body.place) || 4), 1, 4);
-      const prize = [30, 18, 10, 4][place - 1];
-      s.fairG = s.g;
-      s.coins += prize;
-      if (place === 1) s.ribbons += 1;
-      if (s.pet) s.pet.joy = clampN((s.pet.joy ?? 70) + 10, 0, 100);
-      const word = ["1st", "2nd", "3rd", "4th"][place - 1];
-      events.push(addLog(s, { kind: "fair", title: "The village fair", text: `${s.pet?.name || "Your pet"} came ${word} in the race!${place === 1 ? " A blue ribbon for the shelf." : ""}`, coins: prize }));
-      return { extra: { prize, place } };
-    }),
-
-    // End of a life: build the family well (sadaqah jariyah). Your child
-    // carries on in the same village with part of your coins.
-    "POST /api/life/legacy": game(async ({ body, s, events }) => {
-      if (!s.lifeDone) return json({ error: "Your life's story isn't finished yet." }, 409);
-      const child = cleanName(body.child, 20);
-      if (!okName(child, 2, 20)) return json({ error: "Give your child a name (letters only)." }, 400);
-      if (s.coins < LEGACY_COST) return json({ error: `The family well costs ${LEGACY_COST} coins.` }, 400);
-      s.coins -= LEGACY_COST;
-      s.legacy.push({ gen: s.gen, name: s.hero, g: s.g });
-      const left = Math.max(0, s.coins);
-      events.push(addLog(s, { kind: "legacy", title: `The Well of ${s.hero}`, text: `${s.hero} built a well for the whole village. Every drop anyone drinks from it is sadaqah jariyah, charity that keeps on giving.` }));
-      s.gen += 1;
-      s.hero = child;
-      s.coins = Math.round(left * INHERIT);
-      s.heart = 50;
-      s.rep = Math.round(50 + (s.rep - 50) / 2);
-      s.chapter = 1;
-      s.lifeDone = false;
-      s.pending = [];
-      s.closedUntil = 0;
-      s.choiceG = s.g;
-      delete s.flags.oldman;
-      delete s.flags.recipe;
-      const district = Object.values(BUILDINGS).find((d) => d.gen === s.gen)?.district;
-      events.push(addLog(s, { kind: "start", title: `Generation ${s.gen}: ${child}`, text: `${child} grows up in ${s.town} and inherits ${s.coins} coins and the family's good name.${district ? ` A new part of the village opens: the ${district}.` : ""}` }));
+    "POST /api/life/horse": game(async ({ env, user, body, s, events }) => {
+      if (s.horse) return json({ error: "You already have a horse." }, 409);
+      const name = cleanName(body.name, 16);
+      if (!okName(name, 2, 16)) return json({ error: "Give your horse a name (letters only)." }, 400);
+      if (s.coins < HORSE_COST) return poor(HORSE_COST);
+      s.coins -= HORSE_COST;
+      s.horse = { name, day: s.day };
+      addKnow(s, "horse", 6);
+      events.push(addLog(s, { kind: "goal", title: "Your own horse!", text: `You bought ${name} from Kemal at the caravanserai. Now you can ride through town, and take carting work at the khan.`, coins: -HORSE_COST }));
+      await goalXp(env, user, s, "horse", events);
       return {};
     }),
 
-    // +1 energy for a real lesson (max +3 a day; counted in myView).
-    "POST /api/life/earn": game(async ({ env, user, body, day }) => {
+    "POST /api/life/house": game(async ({ env, user, s, events }) => {
+      const next = HOUSES[s.house + 1];
+      if (!next) return json({ error: "Your house is as big as it gets." }, 409);
+      if (s.coins < next.cost) return poor(next.cost);
+      s.coins -= next.cost;
+      s.house += 1;
+      while (s.beds.length < bedsFor(s.house)) s.beds.push({ crop: null });
+      events.push(addLog(s, { kind: "goal", title: "A bigger house", text: `The builders are done: your ${next.label.toLowerCase()} is ready, and your plot has a new bed.`, coins: -next.cost }));
+      if (s.house === 2) await goalXp(env, user, s, "house", events);
+      return {};
+    }),
+
+    // Marriage: families meet families. The bride's mahr is hers to keep,
+    // the walima feeds the whole street.
+    "POST /api/life/marry": game(async ({ env, user, body, s, events }) => {
+      if (s.spouse) return json({ error: "You're already married." }, 409);
+      const fam = FAMILIES[body.family] ? body.family : null;
+      if (!fam) return json({ error: "Which family?" }, 400);
+      const who = PEOPLE[fam].name;
+      if (know(s, fam) < MARRY_KNOW) return json({ error: `${who} doesn't know you well enough yet. Talk to him, meet him after prayers at the masjid, help when he asks.`, code: "know" }, 409);
+      if (s.name < MARRY_NAME) return json({ error: `${who} asked around town about you. "Give it time," he says kindly. "Let people come to know your character." (Your good name grows from honesty, kept promises and helping people.)`, code: "name" }, 409);
+      const cost = s.look === "man" ? MAHR + WEDDING_FEAST : WEDDING_FEAST;
+      if (s.coins < cost) return poor(cost);
+      s.coins -= cost;
+      const partner = FAMILIES[fam][s.look];
+      const pname = partner.split(" ").pop();
+      s.spouse = { name: pname, family: fam, day: s.day };
+      addKnow(s, fam, 20);
+      s.name = clampN(s.name + 2, 0, 100);
+      events.push(addLog(s, { kind: "goal", title: "A wedding!", text: `${who}'s family said yes. You married ${pname}${s.look === "man" ? `, gave her the mahr of ${MAHR} kuruş,` : ""} and the whole street came to the walima. May Allah bless you both.`, coins: -cost }));
+      await goalXp(env, user, s, "marry", events);
+      return {};
+    }),
+
+    "POST /api/life/stand": game(async ({ s, events }) => {
+      const ph = leaderPhase(s).phase;
+      if (ph !== "campaign") return json({ error: ph === "alive" || ph === "ill" ? "The town has a muhtar." : "It's too late to stand this time." }, 409);
+      if (s.registered) return { extra: {} };
+      s.registered = true;
+      s.campaign = null;
+      events.push(addLog(s, { kind: "news", title: "You are standing for muhtar", text: `Your name is written in the konak's book, next to Kadir Bey's. The town votes in ${s.voteIdx - daysBetween(s.startDay, s.day)} day(s).` }));
+      return {};
+    }),
+
+    "POST /api/life/vote": game(async ({ env, user, s, events }) => {
+      if (leaderPhase(s).phase !== "vote") return json({ error: "It isn't voting day yet." }, 409);
+      const d = daysBetween(s.startDay, s.day);
+      let res;
+      if (!s.registered) {
+        res = { mine: 0, theirs: 0, total: 0, won: false, voters: [], folk: 0, why: ["You didn't stand this time. Kadir Bey was chosen."], absent: true };
+      } else {
+        res = tally(s, user.id);
+      }
+      s.results.push({ try: s.tries + 1, d: d + 1, won: res.won, mine: res.mine, total: res.total });
+      if (res.won) {
+        s.act = 2;
+        events.push(addLog(s, { kind: "goal", title: `Muhtar of ${s.town}!`, text: `The town chose you, ${res.mine} votes of ${res.total}. Act 2, leading the town, is coming in the next update.` }));
+        await goalXp(env, user, s, "muhtar", events);
+      } else {
+        s.tries += 1;
+        s.voteIdx = d + NEXT_YEAR_DAYS;
+        s.registered = false;
+        s.campaign = null;
+        events.push(addLog(s, { kind: "news", title: "Kadir Bey is muhtar, for now", text: `${res.absent ? "You didn't stand." : `You got ${res.mine} votes of ${res.total}.`} The town votes again next year, in ${NEXT_YEAR_DAYS} days. Keep building your good name.` }));
+      }
+      return { extra: { result: res } };
+    }),
+
+    // Strength back for a real lesson (counted when the game loads).
+    "POST /api/life/earn": async (request, env) => {
+      const user = await currentUser(request, env);
+      if (!user) return json({ error: "Please log in." }, 401);
+      const body = (await readJson(request)) || {};
+      const day = dayOf(body.day || new URL(request.url).searchParams.get("day"));
       const src = String(body.source || "");
       let key = null;
       let m;
@@ -601,91 +713,33 @@ export function lifeRoutes({ json, readJson, currentUser }) {
       }
       if (!key) return json({ error: "Unknown lesson." }, 400);
       const r = await env.DB.prepare("INSERT OR IGNORE INTO life_energy (user_id, source, day) VALUES (?, ?, ?)").bind(user.id, key, day).run();
-      return { extra: { added: !!r.meta?.changes } };
-    }, { needGame: false }),
-
-    "GET /api/life/town": async (request, env) => {
-      const me = await currentUser(request, env);
-      if (!me) return json({ error: "Please log in." }, 401);
-      const id = Number(new URL(request.url).searchParams.get("id"));
-      if (!id || !(await canVisit(env, me, id))) return json({ error: "You can visit the towns of friends and family." }, 403);
-      const r = await env.DB.prepare("SELECT g.state, u.name FROM life_games g JOIN users u ON u.id = g.user_id WHERE g.user_id = ?").bind(id).first();
-      if (!r) return json({ error: "They haven't started a town yet." }, 404);
-      let s;
-      try { s = JSON.parse(r.state); } catch { return json({ error: "Not found." }, 404); }
-      return json({ owner: firstName(r.name), ...townView(s, seasonOf(new Date().toISOString().slice(0, 10))) });
+      return json({ ok: true, added: !!r.meta?.changes });
     },
 
-    "GET /api/life/neighbours": async (request, env) => {
-      const me = await currentUser(request, env);
-      if (!me) return json({ error: "Please log in." }, 401);
-      const rows = await all(env.DB.prepare(
-        `SELECT g.user_id AS id, u.name, g.town, g.growth FROM life_games g JOIN users u ON u.id = g.user_id
-          WHERE g.user_id IN (${CIRCLE}) ORDER BY g.growth DESC LIMIT 50`
-      ).bind(me.id));
-      return json({ towns: rows.map((t) => ({ ...t, name: firstName(t.name) })) });
-    },
-
-    // Trading: the towns your caravan can reach, with today's prices.
-    "GET /api/life/market": game(async ({ env, user, day, s }) => ({ extra: { market: await market(env, user, s, day) } })),
-
-    // Send the caravan to a town (1 energy); then trade there for the rest of the day.
-    "POST /api/life/trip": game(async ({ env, user, body, day, s, events }) => {
-      const towns = await tradeTowns(env, user);
-      const t = towns.find((x) => x.id === body.town);
-      if (!t) return json({ error: "Your caravan can't reach that town." }, 400);
-      const trips = tripsOf(s);
-      if (trips.towns[t.id]) return { extra: { market: await market(env, user, s, day, towns) } };
-      if (!spend(s, await earnedToday(env, user.id, day))) return noEnergy();
-      trips.towns[t.id] = { b: {}, s: {} };
-      events.push(addLog(s, { kind: "trade", title: "The caravan sets out", text: `Your caravan reached ${t.name}. You can buy and sell there for the rest of today.` }));
-      return { extra: { market: await market(env, user, s, day, towns) } };
+    // Admins only, to test without waiting weeks: skip days, ripen the plot, rest.
+    "POST /api/life/admin": game(async ({ user, body, s, events, now, day }) => {
+      if (user.role !== "admin") return json({ error: "Admins only." }, 403);
+      if (body.do === "skip") {
+        const n = clampN(Math.round(Number(body.days) || 1), 1, 30);
+        s.startDay = shiftDay(s.startDay, -n);
+        if (s.spouse) s.spouse.day = shiftDay(s.spouse.day, -n);
+        s.day = shiftDay(day, -1);
+        s.choiceDay = null;
+        events.push(...advance(s, day, user.id));
+        events.push({ kind: "news", title: "Admin", text: `Skipped ${n} day(s). It's now day ${daysBetween(s.startDay, s.day) + 1}.` });
+      } else if (body.do === "ripen") {
+        s.beds.forEach((b) => { if (b.crop) b.at = now - CROPS[b.crop].hours * 3.6e6 - 1000; });
+      } else if (body.do === "rest") {
+        setStamina(s, STAMINA_MAX, now);
+      } else return json({ error: "Unknown." }, 400);
+      return {};
     }),
-
-    // Buy or sell some of one good in a town your caravan is at today.
-    "POST /api/life/trade": game(async ({ env, user, body, day, s, events }) => {
-      const towns = await tradeTowns(env, user);
-      const t = towns.find((x) => x.id === body.town);
-      const good = GOODS[body.good] ? body.good : null;
-      const side = body.side === "sell" ? "sell" : "buy";
-      const qty = clampN(Math.round(Number(body.qty) || 1), 1, 20);
-      if (!t || !good) return json({ error: "Unknown trade." }, 400);
-      const trip = tripsOf(s).towns[t.id];
-      if (!trip) return json({ error: `Send your caravan to ${t.name} first.` }, 409);
-      const book = side === "buy" ? trip.b : trip.s;
-      const n0 = book[good] || 0;
-      let total = 0;
-      for (let i = 0; i < qty; i++) total += priceOf(good, t, day, side, n0 + i, s.rep, !!s.b.inn);
-      const have = stock(s)[good] || 0;
-      if (side === "sell") {
-        if (have < qty) return json({ error: `You only have ${have} ${GOODS[good].label.toLowerCase()}.` }, 400);
-        stock(s)[good] = have - qty;
-        s.coins += total;
-      } else {
-        if (s.coins < total) return json({ error: `That costs ${total} coins.` }, 400);
-        if (stored(s) + qty > storeCap(s.b)) return json({ error: "Your storeroom is full. Sell something, or build a bigger house." }, 400);
-        stock(s)[good] = have + qty;
-        s.coins -= total;
-      }
-      book[good] = n0 + qty;
-      s.traded = (s.traded || 0) + total;
-      events.push({ kind: "trade", title: t.name, text: `${side === "buy" ? "Bought" : "Sold"} ${qty} ${GOODS[good].label.toLowerCase()}`, coins: side === "buy" ? -total : total });
-      return { extra: { market: await market(env, user, s, day, towns), total } };
-    }),
-
-    // This week's growth (buildings and people added since Monday), never coins or choices.
-    "GET /api/life/board": async (request, env) => {
-      const me = await currentUser(request, env);
-      if (!me) return json({ error: "Please log in." }, 401);
-      const scope = new URL(request.url).searchParams.get("scope") === "all" ? "all" : "friends";
-      const where = scope === "all" ? "" : `WHERE g.user_id IN (${CIRCLE}) OR g.user_id = ?1`;
-      const rows = await all(env.DB.prepare(
-        `SELECT g.user_id AS id, u.name, g.town, g.growth, g.growth - COALESCE(w.base, g.growth) AS gained
-           FROM life_games g JOIN users u ON u.id = g.user_id
-           LEFT JOIN life_week w ON w.user_id = g.user_id AND w.week = ?2
-           ${where} ORDER BY gained DESC, g.growth DESC LIMIT 50`
-      ).bind(me.id, weekOf()));
-      return json({ week: weekOf(), scope, rows: rows.map((t) => ({ ...t, name: firstName(t.name), me: t.id === me.id })) });
-    },
   };
+}
+
+async function goalXp(env, user, s, key, events) {
+  if (s.xp.includes(key)) return;
+  s.xp.push(key);
+  await env.DB.prepare("UPDATE users SET xp = xp + ? WHERE id = ?").bind(GOAL_XP, user.id).run();
+  events.push({ kind: "xp", quiet: true, title: "XP", text: `+${GOAL_XP} XP`, xp: GOAL_XP });
 }

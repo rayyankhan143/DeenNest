@@ -2,6 +2,7 @@ import PageHero from "../components/PageHero.jsx";
 import { useUserState } from "../state/userState.jsx";
 import { LocationSetup, MethodSetup } from "./TodayWidgets.jsx";
 import { ThemeToggle } from "../components/Layout.jsx";
+import { GameCityPicker } from "../life/GameCity.jsx";
 import { useState } from "react";
 import { api } from "../compete/api.js";
 
@@ -74,6 +75,11 @@ export default function Settings() {
         </p>
         <p className="muted small">Set it once here. Prayer times, prayer alerts, Qibla, mosques near you and Ramadan times all use it.</p>
         <LocationSetup compact />
+      </div>
+
+      <div className="card set-card" id="game-city">
+        <h2 className="sec-title">My Life game prayer lock</h2>
+        <GameCityPicker compact />
       </div>
 
       <div className="card set-card" id="prayer-method">

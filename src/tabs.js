@@ -181,22 +181,20 @@ export const SECTIONS = [
     ],
   },
   {
-    // My Life: the halal life game (src/life/). Opens the game itself, not a list.
+    // My Life: from peasant to town leader (src/life/). Opens the game itself.
     path: "/life",
     label: "My Life",
     short: "My Life",
     arabic: "حياتي",
     icon: LifeIcon,
     direct: true,
-    blurb: "Your own village: work, build, choose, and see what your choices bring.",
+    blurb: "Start as a peasant in an 1850s Ottoman town, earn a good name and stand for muhtar.",
     match: ["/life"],
     groups: [
       {
         items: [
-          sub("/life", "My village", "Work, build and today's choice", LifeIcon),
-          sub("/life/journal", "Journal", "Your choices and the weekly reflection", HadithIcon),
-          sub("/life/board", "This week's towns", "Which villages grew the most", TrophyIcon),
-          sub("/life/friends", "Friends' towns", "Visit your friends' and family's villages", PeopleIcon),
+          sub("/life", "My town", "Farm, work, meet people and make today's choice", LifeIcon),
+          sub("/life/journal", "Journal", "Your choices, tawbah and weekly reflection", HadithIcon),
         ],
       },
     ],

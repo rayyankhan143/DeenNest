@@ -54,14 +54,14 @@ export default function BakeryGame({ onDone }) {
       {!running ? (
         <div className="lf-game-intro">
           <p className="lf-game-emoji" aria-hidden="true">🍞</p>
-          <h2>Baker: the clay oven</h2>
+          <h2>Fırın: Hasan Usta's clay oven</h2>
           <ol>
             <li>Tap an empty place in the oven to put in a round of dough.</li>
             <li>Watch it puff up and turn golden. When the ring glows, tap it to take it out.</li>
             <li>Too soon is doughy, too late is burnt. Keep all four places busy!</li>
           </ol>
           <button type="button" className="btn btn-primary lf-big" onClick={() => { g.current = fresh(); setRunning(true); }}>Start the shift</button>
-          <p className="small muted">A shift uses 1 energy when you collect your pay.</p>
+          <p className="small muted">Paid shifts tire you a little; even when tired, helping out improves your baking skill.</p>
         </div>
       ) : (
         <>

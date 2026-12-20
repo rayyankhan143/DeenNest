@@ -81,14 +81,14 @@ export default function MarketGame({ onDone }) {
       {!running ? (
         <div className="lf-game-intro">
           <p className="lf-game-emoji" aria-hidden="true">⚖️</p>
-          <h2>Merchant: the market stall</h2>
+          <h2>Bazaar: Ali Bey's stall</h2>
           <ol>
             <li>Each customer says what they want in a bubble.</li>
             <li>Tap the goods at the bottom to fill the basket. Tap Clear if you make a mistake.</li>
             <li>Tap Give. The right order makes a happy customer. Don't keep them waiting!</li>
           </ol>
           <button type="button" className="btn btn-primary lf-big" onClick={() => { g.current = fresh(); setRunning(true); }}>Start the shift</button>
-          <p className="small muted">A shift uses 1 energy when you collect your pay.</p>
+          <p className="small muted">Paid shifts tire you a little; even when tired, helping out improves your trade skill.</p>
         </div>
       ) : (
         <>
