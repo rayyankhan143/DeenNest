@@ -122,3 +122,6 @@ export const SparkleIcon = (p) => (
 export const SunriseIcon = (p) => (
   <svg {...base} {...p}><circle cx="12" cy="12" r="4" /><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4" /></svg>
 );
+export const LifeIcon = (p) => (
+  <svg {...base} {...p}><path d="M3 21h18" /><path d="M5 21v-7l5-4 5 4v7" /><path d="M9 21v-4h2v4" /><path d="M18 21V10" /><path d="M18 10c-1.5-2-4-2.5-5-2 1.5.2 3 1 5 2Zm0 0c1.2-2.2 3.4-3 4.4-2.6-1.4.4-2.8 1.3-4.4 2.6Zm0 0c-.4-2.4.6-4.6 1.8-5.2-.6 1.4-1 3.2-1.8 5.2Z" /></svg>
+);

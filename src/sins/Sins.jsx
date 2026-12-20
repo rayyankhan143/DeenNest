@@ -13,6 +13,7 @@ import { useAuth } from "../state/auth.jsx";
 import { renderSinShot } from "./Scenes.jsx";
 import { useLoad } from "../spaces/bits.jsx";
 import { api } from "../compete/api.js";
+import { earnEnergy } from "../life/api.js";
 import { todayStamp } from "../state/userState.jsx";
 
 const SEEN_KEY = "deenhub_sins_seen";
@@ -90,6 +91,8 @@ function QuickCheck({ video }) {
     setPicked(next);
     if (!done && qs.every((q, i) => next[i] === q[1][0])) {
       setDone(true);
+      // My Life: a Sins video with its questions answered gives +1 energy (once).
+      markDone(video.id).then(() => earnEnergy(`sin:${video.id}`));
       const g = markSinChecked(video.id, user?.id);
       if (g) setGift(g);
     }

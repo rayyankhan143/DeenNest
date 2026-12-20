@@ -1,4 +1,4 @@
-import { CertIcon, HandshakeIcon, SparkleIcon, LeafCheckIcon, PlateIcon, PrayerMatIcon, LanternIcon, BellIcon, CoinIcon, CrescentIcon, KhatmIcon, StarIcon, CalendarIcon, CompassIcon, MosqueIcon, CapIcon, PeopleIcon, TrophyIcon, BuddyIcon, DuasIcon, GridIcon, HadithIcon, HomeIcon, QuranIcon, SunnahIcon } from "./components/Icons.jsx";
+import { LifeIcon, CertIcon, HandshakeIcon, SparkleIcon, LeafCheckIcon, PlateIcon, PrayerMatIcon, LanternIcon, BellIcon, CoinIcon, CrescentIcon, KhatmIcon, StarIcon, CalendarIcon, CompassIcon, MosqueIcon, CapIcon, PeopleIcon, TrophyIcon, BuddyIcon, DuasIcon, GridIcon, HadithIcon, HomeIcon, QuranIcon, SunnahIcon } from "./components/Icons.jsx";
 
 // The five pillars of the app. "piece" is the build step each one arrives in.
 export const PILLARS = [
@@ -176,6 +176,27 @@ export const SECTIONS = [
           sub("/community/friends", "Friends", "Find people by name or Deen ID", PeopleIcon),
           sub("/community/groups", "Groups", "Study circles and family groups", PeopleIcon),
           sub("/community/chat", "Chat", "Messages with friends and groups", BuddyIcon),
+        ],
+      },
+    ],
+  },
+  {
+    // My Life: the halal life game (src/life/). Opens the game itself, not a list.
+    path: "/life",
+    label: "My Life",
+    short: "My Life",
+    arabic: "حياتي",
+    icon: LifeIcon,
+    direct: true,
+    blurb: "Your own village: work, build, choose, and see what your choices bring.",
+    match: ["/life"],
+    groups: [
+      {
+        items: [
+          sub("/life", "My village", "Work, build and today's choice", LifeIcon),
+          sub("/life/journal", "Journal", "Your choices and the weekly reflection", HadithIcon),
+          sub("/life/board", "This week's towns", "Which villages grew the most", TrophyIcon),
+          sub("/life/friends", "Friends' towns", "Visit your friends' and family's villages", PeopleIcon),
         ],
       },
     ],

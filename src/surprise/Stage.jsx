@@ -647,3 +647,6 @@ export function renderStage(shot, t = 0) {
     </g>
   )];
 }
+
+// Pieces reused by the My Life village (src/life/).
+export { Tree, Clouds, Birds, CamelA, Cat, Bird, Well, Sacks, Coins, Jar, Tent, Spice, PLACES, PROPS };

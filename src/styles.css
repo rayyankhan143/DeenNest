@@ -801,3 +801,7 @@ html { scroll-behavior: smooth; }
 /* Settings on phones: long menu options (salah method) used to make the whole page wider than the screen. */
 .set-card { min-width: 0; }
 .set-card select { max-width: 100%; min-width: 0; }
+
+/* Tapping a button, tab or link must not pick its words or open Android's
+   "Touch to Search" (Google) panel. Normal reading text stays copyable. */
+button, .btn, [role="button"], nav a, a.card, label, summary, .chip { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
