@@ -20,7 +20,8 @@ function fresh() {
   return { slots: SLOTS.map(() => null), good: 0, lost: 0, pops: [], stack: 0, last: 3, seed: 1 };
 }
 
-export default function BakeryGame({ onDone }) {
+export default function BakeryGame({ setting = "ottoman", onDone }) {
+  const punjab = setting === "punjab";
   const [running, setRunning] = useState(false);
   const t = useGameClock(running);
   const svgRef = useRef(null);
@@ -54,7 +55,7 @@ export default function BakeryGame({ onDone }) {
       {!running ? (
         <div className="lf-game-intro">
           <p className="lf-game-emoji" aria-hidden="true">🍞</p>
-          <h2>Fırın: Hasan Usta's clay oven</h2>
+          <h2>{punjab ? "Tandoor: Ustad Fazal Din's oven" : "Fırın: Hasan Usta's clay oven"}</h2>
           <ol>
             <li>Tap an empty place in the oven to put in a round of dough.</li>
             <li>Watch it puff up and turn golden. When the ring glows, tap it to take it out.</li>

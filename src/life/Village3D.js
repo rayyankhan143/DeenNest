@@ -258,18 +258,20 @@ function grainStall(x, y) {
   return g;
 }
 
-function bakery(S, night) {
-  const g = townHouse(S, { floors: 1, h: 74, stone: "#cdb592", wins: 1, night, sign: "Fırın" });
+function bakery(S, night, punjab = false) {
+  const g = punjab
+    ? punjabHouse(S, { floors: 1, h: 74, brick: "#b85c42", wins: 1, night, sign: "Tandoor", jharokha: false })
+    : townHouse(S, { floors: 1, h: 74, stone: "#cdb592", wins: 1, night, sign: "Fırın" });
   const cx = S.x * K, fz = S.y * K, W = S.w * K;
-  g.add(box(0.26, 0.9, 0.26, mat(STONE2), cx + W * 0.3, 1.9, fz - 0.4));
-  const fire = live(ball(0.12, glowMat("#ff9a3a"), cx - W * 0.28, 0.3, fz + 0.06, 0, { cast: false }));
+  g.add(box(0.26, 0.9, 0.26, mat(punjab ? BRICK2 : STONE2), cx + W * 0.3, 1.9, fz - 0.4));
+  const fire = live(ball(0.12, glowMat("#ff9a3a"), cx - W * 0.28, 0.34, fz + 0.08, 0, { cast: false }));
   fire.userData.fire = true;
-  g.add(box(0.4, 0.4, 0.06, mat("#2a1408"), cx - W * 0.28, 0.3, fz + 0.03, { cast: false }));
+  if (punjab) g.add(cyl(0.28, 0.34, 0.46, 10, mat("#a85234"), cx - W * 0.28, 0.23, fz + 0.14));
+  else g.add(box(0.4, 0.4, 0.06, mat("#2a1408"), cx - W * 0.28, 0.3, fz + 0.03, { cast: false }));
   g.add(fire);
-  g.add(glow(1, cx - W * 0.28, 0.35, fz + 0.2, 0.5));
-  // round loaves on a board
+  g.add(glow(1, cx - W * 0.28, 0.38, fz + 0.2, 0.5));
   g.add(box(0.8, 0.06, 0.3, mat("#8a5a32"), cx + 0.55, 0.7, fz + 0.2));
-  for (let i = 0; i < 4; i++) { const b = ball(0.08, mat("#c8843a"), cx + 0.25 + i * 0.2, 0.78, fz + 0.2); b.scale.y = 0.55; g.add(b); }
+  for (let i = 0; i < 4; i++) { const b = ball(0.08, mat("#d48e3c"), cx + 0.25 + i * 0.2, 0.78, fz + 0.2); b.scale.y = punjab ? 0.32 : 0.55; g.add(b); }
   const smoke = live(new THREE.Group());
   smoke.userData.smoke = { x: cx + W * 0.3, y: 2.4, z: fz - 0.4 };
   for (let i = 0; i < 4; i++) smoke.add(ball(0.13, new THREE.MeshLambertMaterial({ color: "#ece4da", transparent: true, opacity: 0.5, flatShading: true }), 0, 0, 0, 0, { cast: false }));
@@ -293,29 +295,29 @@ function smithy(S, night) {
   return g;
 }
 
-// The caravanserai (khan): thick stone walls round a courtyard, a tall
-// arched gate, a row of small domes.
-function khan(S, night) {
+// The caravanserai (khan) or Punjab Serai & Tonga Adda
+function khan(S, night, punjab = false) {
   const g = new THREE.Group();
   const W = S.w * K, D = S.d * K, cx = S.x * K, fz = S.y * K, cz = fz - D / 2;
   const H = 1.9, T = 0.35;
-  g.add(box(W, H, T, mat(STONE), cx - W / 2 + (W / 2 - 0.55) / 2, H / 2, fz - T / 2));
-  g.add(box(W / 2 - 0.55, H, T, mat(STONE), cx + 0.55 + (W / 2 - 0.55) / 2, H / 2, fz - T / 2));
-  g.add(box(W, H, T, mat(STONE), cx, H / 2, fz - D + T / 2));
-  for (const dx of [-1, 1]) g.add(box(T, H, D, mat(STONE), cx + (dx * (W - T)) / 2, H / 2, cz));
-  // the gate: a tall block with a pointed-ish arch
-  g.add(box(1.5, H + 0.7, T + 0.2, mat(STONE2), cx, (H + 0.7) / 2, fz - T / 2));
+  const wallC = punjab ? BRICK : STONE;
+  const trimC = punjab ? MARBLE : STONE2;
+  const domeC = punjab ? MARBLE : LEAD;
+  g.add(box(W / 2 - 0.55, H, T, mat(wallC), cx - 0.55 - (W / 2 - 0.55) / 2, H / 2, fz - T / 2));
+  g.add(box(W / 2 - 0.55, H, T, mat(wallC), cx + 0.55 + (W / 2 - 0.55) / 2, H / 2, fz - T / 2));
+  g.add(box(W, H, T, mat(wallC), cx, H / 2, fz - D + T / 2));
+  for (const dx of [-1, 1]) g.add(box(T, H, D, mat(wallC), cx + (dx * (W - T)) / 2, H / 2, cz));
+  g.add(box(1.5, H + 0.7, T + 0.2, mat(trimC), cx, (H + 0.7) / 2, fz - T / 2));
   g.add(box(0.8, 1.3, T + 0.24, mat("#3a2a1c"), cx, 0.65, fz - T / 2, { cast: false }));
   const a = mesh(new THREE.CylinderGeometry(0.4, 0.4, T + 0.24, 10, 1, false, Math.PI / 2, Math.PI), mat("#3a2a1c"), cx, 1.3, fz - T / 2, { cast: false });
   a.rotation.x = Math.PI / 2;
   g.add(a);
-  // little domes along the back and side wings
-  for (let i = 0; i < 7; i++) g.add(dome(0.26, mat(LEAD), cx - W / 2 + 0.5 + (i * (W - 1)) / 6, H, fz - D + 0.4, 8));
-  for (const dx of [-1, 1]) for (let i = 1; i < 4; i++) g.add(dome(0.24, mat(LEAD), cx + dx * (W / 2 - 0.4), H, fz - (i * D) / 4, 8));
-  // crates and a camel-less courtyard well inside
-  g.add(cyl(0.35, 0.38, 0.35, 8, mat(STONE2), cx, 0.18, cz));
+  for (let i = 0; i < 7; i++) g.add(dome(0.26, mat(domeC), cx - W / 2 + 0.5 + (i * (W - 1)) / 6, H, fz - D + 0.4, 8));
+  for (const dx of [-1, 1]) for (let i = 1; i < 4; i++) g.add(dome(0.24, mat(domeC), cx + dx * (W / 2 - 0.4), H, fz - (i * D) / 4, 8));
+  g.add(cyl(0.35, 0.38, 0.35, 8, mat(trimC), cx, 0.18, cz));
   [[-1.2, -0.3], [1.1, -0.5], [1.4, -0.2]].forEach(([dx, dz]) => g.add(box(0.36, 0.32, 0.36, mat("#8a5a32"), cx + dx, 0.16, cz + dz)));
-  const s = label("Caravanserai", { h: 0.34 }); s.position.set(cx, H + 0.95, fz + 0.1); g.add(s);
+  if (punjab) g.add(tongaCart(S.x - 190, S.y + 55));
+  const s = label(punjab ? "Serai & Tonga Adda" : "Caravanserai", { h: 0.34 }); s.position.set(cx, H + 0.95, fz + 0.1); g.add(s);
   if (night) g.add(glow(2, cx, 1.2, fz + 0.4, 0.6));
   return g;
 }
@@ -333,8 +335,147 @@ function fountain(x, y) {
   return g;
 }
 
-function mektep(S, night) {
+function mektep(S, night, punjab = false) {
+  if (punjab) return punjabHouse(S, { floors: 1, h: 72, brick: "#b85c42", wins: 3, night, sign: "Maktab" });
   return townHouse(S, { floors: 1, h: 72, stone: "#d2c4a4", wins: 3, night, sign: "Mektep", roof: TILE });
+}
+
+/* ---------- 1850s Punjab / Old Lahore architecture ---------- */
+const BRICK = "#b4563e", BRICK2 = "#96422e", MARBLE = "#f6f1e6", TEAK = "#5c361e";
+
+function punjabHouse(S, { floors = 2, h = 70, brick = BRICK, upper = "#edd9b8", wins = 2, night, sign, jharokha = true }) {
+  const g = new THREE.Group();
+  const W = S.w * K, D = S.d * K, cx = S.x * K, fz = S.y * K, cz = fz - D / 2;
+  const H1 = h * HK;
+  g.add(box(W, H1, D, mat(brick), cx, H1 / 2, cz));
+  g.add(box(W + 0.06, 0.1, D + 0.06, mat(BRICK2), cx, H1, cz));
+  door(g, cx, fz, TEAK, 0.46, 0.72);
+  if (floors === 1) windowsRow(g, cx, fz, W, H1 * 0.6, wins, night);
+  let top = H1 + 0.05;
+  if (floors >= 2) {
+    const H2 = H1 * 0.85;
+    g.add(box(W, H2, D, mat(upper), cx, top + H2 / 2, cz));
+    windowsRow(g, cx, fz, W, top + H2 * 0.52, wins + 1, night, 0.36);
+    if (jharokha) {
+      // Carved wooden overhanging jharokha balcony in the middle
+      const jw = Math.min(0.85, W * 0.42);
+      g.add(box(jw, 0.56, 0.28, mat(TEAK), cx, top + H2 * 0.5, fz + 0.14));
+      g.add(dome(jw * 0.48, mat(TEAK), cx, top + H2 * 0.5 + 0.28, fz + 0.14, 8));
+    }
+    top += H2;
+  }
+  // Flat Punjab roof with brick jaali parapet
+  g.add(box(W + 0.1, 0.1, D + 0.1, mat(BRICK2), cx, top + 0.05, cz));
+  const n = Math.max(4, Math.floor(W / 0.32));
+  for (let i = 0; i < n; i++) {
+    const bx = cx - W / 2 + 0.1 + (i * (W - 0.2)) / Math.max(1, n - 1);
+    g.add(box(0.16, 0.18, 0.1, mat(brick), bx, top + 0.18, fz + 0.02));
+    g.add(box(0.16, 0.18, 0.1, mat(brick), bx, top + 0.18, fz - D - 0.02));
+  }
+  if (night) g.add(glow(W * 1.3, cx, H1 * 0.75, fz + 0.4, 0.34));
+  if (sign) { const s = label(sign, { h: 0.32 }); s.position.set(cx, H1 + 0.08, fz + 0.34); g.add(s); }
+  return g;
+}
+
+function myPunjabHouse(S, lvl, night) {
+  if (lvl <= 1) {
+    const g = punjabHouse({ ...S, w: S.w * 0.65 }, { floors: 1, h: 64, brick: "#b86848", wins: 1, night, jharokha: false });
+    // Charpai cot and clay ghara water pot outside
+    const cx = S.x * K + 1.0, fz = S.y * K + 0.15;
+    g.add(box(0.75, 0.06, 0.44, mat("#d8c090"), cx, 0.24, fz));
+    for (const [dx, dz] of [[-0.34, -0.18], [0.34, -0.18], [-0.34, 0.18], [0.34, 0.18]]) g.add(box(0.06, 0.24, 0.06, mat(TEAK), cx + dx, 0.12, fz + dz));
+    g.add(ball(0.16, mat("#b85538"), S.x * K - 0.9, 0.16, fz, 1));
+    return g;
+  }
+  if (lvl === 2) return punjabHouse(S, { floors: 1, h: 78, wins: 3, night });
+  const g = punjabHouse(S, { floors: 2, h: 74, wins: 3, night, jharokha: true });
+  const cx = S.x * K, fz = S.y * K, W = S.w * K;
+  g.add(box(W + 0.4, 0.5, 0.12, mat(BRICK), cx - 0.6, 0.25, fz + 1.4));
+  g.add(cyl(0.32, 0.36, 0.3, 8, mat(MARBLE), cx + 0.7, 0.15, fz + 0.8));
+  g.add(cyl(0.24, 0.24, 0.02, 8, mat("#4a9ab8"), cx + 0.7, 0.31, fz + 0.8, { cast: false }));
+  return g;
+}
+
+// Three-domed red-brick & white-marble Lahori Jama Masjid (inspired by Badshahi Masjid)
+function punjabMasjid(S, night) {
+  const g = new THREE.Group();
+  const W = S.w * K, D = S.d * K, cx = S.x * K, fz = S.y * K, cz = fz - D / 2 - 0.35;
+  const H = 1.95;
+  g.add(box(W * 0.84, H, D * 0.8, mat(BRICK), cx, H / 2, cz - 0.2));
+  // White marble pishtaq central arch frame
+  g.add(box(1.1, H + 0.35, 0.14, mat(MARBLE), cx, (H + 0.35) / 2, cz - 0.2 + (D * 0.8) / 2 + 0.03));
+  door(g, cx, cz - 0.2 + (D * 0.8) / 2 + 0.08, "#2a1a12", 0.62, 1.15);
+  // Three white marble onion domes with golden finials
+  [[-W * 0.24, 0.44], [0, 0.62], [W * 0.24, 0.44]].forEach(([dx, r]) => {
+    g.add(cyl(r * 0.82, r * 0.88, 0.28, 12, mat(MARBLE), cx + dx, H + 0.14, cz - 0.2));
+    const dm = ball(r, mat(MARBLE), cx + dx, H + 0.28 + r * 0.72, cz - 0.2, 2);
+    dm.scale.y = 1.12;
+    g.add(dm);
+    g.add(cyl(0.03, 0.03, 0.38, 5, mat("#e0b848"), cx + dx, H + 0.28 + r * 1.6, cz - 0.2));
+    g.add(ball(0.06, mat("#e0b848"), cx + dx, H + 0.28 + r * 1.8, cz - 0.2));
+  });
+  // Four red-brick corner minarets with white marble chhatri domes
+  for (const dx of [-W * 0.44, W * 0.44]) {
+    for (const dz of [-D * 0.42, D * 0.36]) {
+      const mx = cx + dx, mz = cz - 0.2 + dz;
+      g.add(cyl(0.16, 0.21, 3.8, 8, mat(BRICK), mx, 1.9, mz));
+      g.add(cyl(0.24, 0.22, 0.12, 8, mat(MARBLE), mx, 3.85, mz));
+      g.add(dome(0.18, mat(MARBLE), mx, 4.18, mz, 8));
+      for (const a of [0, 1.57, 3.14, 4.71]) g.add(cyl(0.02, 0.02, 0.28, 4, mat(MARBLE), mx + Math.cos(a) * 0.14, 4.04, mz + Math.sin(a) * 0.14));
+    }
+  }
+  if (night) g.add(glow(W * 1.3, cx, 1.2, fz + 0.2, 0.5));
+  return g;
+}
+
+function punjabHaveli(S, night) {
+  const g = punjabHouse(S, { floors: 2, h: 88, brick: BRICK, upper: "#f2dfbe", wins: 4, night, jharokha: true });
+  const cx = S.x * K, fz = S.y * K, W = S.w * K;
+  g.add(box(W + 1.4, 0.62, 0.14, mat(BRICK2), cx, 0.31, fz + 1.5));
+  for (const dx of [-0.55, 0.55]) {
+    g.add(box(0.24, 1.1, 0.24, mat(BRICK), cx + dx, 0.55, fz + 1.5));
+    g.add(dome(0.16, mat(MARBLE), cx + dx, 1.1, fz + 1.5, 8));
+  }
+  const s = label("Bari Haveli", { h: 0.3 }); s.position.set(cx, 1.45, fz + 1.55); g.add(s);
+  return g;
+}
+
+function punjabKhooh(x, y) {
+  const g = new THREE.Group();
+  const X = x * K, Z = y * K;
+  g.add(cyl(0.72, 0.78, 0.56, 12, mat(BRICK), X, 0.28, Z));
+  g.add(cyl(0.56, 0.56, 0.04, 12, mat("#3a7fa6"), X, 0.54, Z, { cast: false }));
+  for (const dx of [-0.66, 0.66]) g.add(box(0.1, 1.35, 0.1, mat(TEAK), X + dx, 0.9, Z));
+  g.add(box(1.5, 0.1, 0.1, mat(TEAK), X, 1.55, Z));
+  // Persian wheel (harat)
+  const wheel = mesh(new THREE.TorusGeometry(0.38, 0.04, 5, 12), mat(TEAK), X, 1.25, Z);
+  g.add(wheel);
+  return g;
+}
+
+function tongaCart(x, y) {
+  const g = new THREE.Group();
+  const X = x * K, Z = y * K;
+  // Two large spoked wheels, seat box, canopy and shafts
+  for (const dz of [-0.46, 0.46]) {
+    const w = mesh(new THREE.TorusGeometry(0.38, 0.045, 5, 12), mat(TEAK), X, 0.4, Z + dz);
+    g.add(w);
+    g.add(cyl(0.06, 0.06, 0.1, 6, mat("#c89a3c"), X, 0.4, Z + dz));
+  }
+  g.add(box(0.95, 0.28, 0.82, mat("#9e3a26"), X, 0.55, Z));
+  g.add(box(0.88, 0.18, 0.76, mat("#e8b84a"), X, 0.74, Z));
+  // Canopy posts and curved chhatri shade
+  for (const [dx, dz] of [[-0.38, -0.34], [0.38, -0.34], [-0.38, 0.34], [0.38, 0.34]]) g.add(cyl(0.025, 0.025, 0.85, 5, mat(TEAK), X + dx, 1.15, Z + dz));
+  g.add(box(1.05, 0.08, 0.9, mat("#f5ebd2"), X, 1.58, Z));
+  g.add(box(1.08, 0.06, 0.92, mat("#c84632"), X, 1.52, Z));
+  // Hitched horse in front (+x)
+  for (const dz of [-0.26, 0.26]) g.add(box(0.9, 0.05, 0.05, mat(TEAK), X + 0.85, 0.58, Z + dz));
+  const h = horse("#8a4e28");
+  h.position.set(X + 1.35, 0, Z);
+  h.rotation.y = Math.PI / 2;
+  h.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  g.add(h);
+  return g;
 }
 
 /* ---------- plants and small things ---------- */
@@ -381,13 +522,18 @@ function lamp(x, y, night) {
   return g;
 }
 
-// One bed of your plot, by how far the crop has grown.
+// One bed of your plot, by how far the crop has grown (Ottoman vs Punjab crops).
 const CROP_COLOR = {
-  wheat: { green: "#7aa84a", ripe: "#e0b84a" },
+  wheat:    { green: "#7aa84a", ripe: "#e0b84a" },
   chickpea: { green: "#6a9a4a", ripe: "#c8b070" },
-  onion: { green: "#5a9a4a", ripe: "#9a6aa0" },
+  onion:    { green: "#5a9a4a", ripe: "#9a6aa0" },
 };
-function bed(B, i, n, crop, stage) {
+const PUNJAB_CROP_COLOR = {
+  wheat:    { green: "#7aa84a", ripe: "#e6be44" }, // Kanak wheat
+  chickpea: { green: "#4e8e46", ripe: "#f7f5ee" }, // Fluffy white Kapas cotton bolls!
+  onion:    { green: "#68a644", ripe: "#f2c818" }, // Golden yellow Sarson mustard blooms!
+};
+function bed(B, i, n, crop, stage, punjab = false) {
   const g = new THREE.Group();
   const w = (B.x1 - B.x0) / n;
   const x0 = (B.x0 + i * w + 14) * K, x1 = (B.x0 + (i + 1) * w - 14) * K;
@@ -396,7 +542,8 @@ function bed(B, i, n, crop, stage) {
   g.add(box(W, 0.1, D, mat(stage === "spoiled" ? "#6a5440" : "#7a5434"), cx, 0.05, cz, { cast: false }));
   for (let r = 0; r < 4; r++) g.add(box(W - 0.1, 0.05, 0.08, mat("#5e3e26"), cx, 0.12, z0 + ((r + 0.5) * D) / 4, { cast: false }));
   if (!crop || stage === "empty") return g;
-  const C = CROP_COLOR[crop];
+  const palette = punjab ? PUNJAB_CROP_COLOR : CROP_COLOR;
+  const C = palette[crop] || CROP_COLOR.wheat;
   const h = stage === "sprout" ? 0.15 : stage === "growing" ? 0.42 : stage === "spoiled" ? 0.12 : 0.6;
   const col = stage === "ripe" ? C.ripe : stage === "late" ? "#a8884a" : stage === "spoiled" ? "#5a4a34" : C.green;
   for (let r = 0; r < 4; r++) {
@@ -410,7 +557,6 @@ function bed(B, i, n, crop, stage) {
 }
 
 /* ---------- people and horses ---------- */
-// look: robe colours and a hat (fez, turban or headscarf).
 export const PEOPLE_LOOK = {
   man: { robe: "#3e5a8a", robeD: "#2e4670", head: "#e8d8bc", hat: "fez", cloth: "#c8a060" },
   woman: { robe: "#7a3a4a", robeD: "#5e2a38", head: "#7a3a4a", hat: "scarf" },
@@ -430,6 +576,25 @@ export const PEOPLE_LOOK = {
   spouseW: { robe: "#2f6a7a", robeD: "#245460", head: "#2f6a7a", hat: "scarf" },
   spouseM: { robe: "#5a4a2a", robeD: "#463a20", head: "#e8d8bc", hat: "fez" },
 };
+export const PUNJAB_LOOK = {
+  man: { robe: "#f2ead8", robeD: "#5c3c24", head: "#d8b892", hat: "pagri", hatC: "#e8a838", cloth: "#7a4a2a" },
+  woman: { robe: "#1f6f50", robeD: "#c88a2e", head: "#c88a2e", hat: "scarf" },
+  muhtar: { robe: "#f5efe0", robeD: "#7a5228", head: "#d8b892", hat: "pagri", hatC: "#ffffff", cloth: "#c89a38" },
+  imam: { robe: "#f4f0e6", robeD: "#d8d0c0", head: "#d8b892", hat: "turban" },
+  baker: { robe: "#e4ceb0", robeD: "#b89a72", head: "#d8b892", hat: "pagri", hatC: "#c85a38" },
+  cloth: { robe: "#2a6254", robeD: "#1e4a3e", head: "#d8b892", hat: "pagri", hatC: "#e8c058" },
+  grain: { robe: "#d8c49e", robeD: "#8a6838", head: "#d8b892", hat: "pagri", hatC: "#f0e6d0" },
+  khanci: { robe: "#6e4e36", robeD: "#4e3624", head: "#d8b892", hat: "pagri", hatC: "#b84430" },
+  horse: { robe: "#5a4632", robeD: "#3e3022", head: "#d8b892", hat: "pagri", hatC: "#d8942e" },
+  smith: { robe: "#524840", robeD: "#38302a", head: "#d8b892", hat: "pagri", hatC: "#8a5a36", cloth: "#5a3a20" },
+  teacher: { robe: "#e8e4d8", robeD: "#4a5c74", head: "#d8b892", hat: "turban" },
+  midwife: { robe: "#8a3648", robeD: "#682636", head: "#d8a038", hat: "scarf" },
+  widow: { robe: "#4e5668", robeD: "#38404e", head: "#4e5668", hat: "scarf" },
+  farmer: { robe: "#dfd2b4", robeD: "#8c744c", head: "#d8b892", hat: "pagri", hatC: "#5a8e46" },
+  rival: { robe: "#74262a", robeD: "#52181c", head: "#d8b892", hat: "pagri", hatC: "#e8b840", cloth: "#e8b840" },
+  spouseW: { robe: "#a8384b", robeD: "#d89e36", head: "#a8384b", hat: "scarf" },
+  spouseM: { robe: "#efe6d0", robeD: "#3a5a46", head: "#d8b892", hat: "pagri", hatC: "#2f6f50" },
+};
 export const FOLK = [
   { robe: "#c9a47a", robeD: "#a8845a", head: "#e8d8bc", hat: "fez" },
   { robe: "#5a4a8a", robeD: "#463870", head: "#5a4a8a", hat: "scarf" },
@@ -437,6 +602,14 @@ export const FOLK = [
   { robe: "#a8443a", robeD: "#8a342a", head: "#a8443a", hat: "scarf" },
   { robe: "#3a6ab0", robeD: "#2a5090", head: "#e8d8bc", hat: "fez" },
   { robe: "#6a7a4a", robeD: "#4e5a36", head: "#6a7a4a", hat: "scarf" },
+];
+export const PUNJAB_FOLK = [
+  { robe: "#f2ead8", robeD: "#8a5a32", head: "#d8b892", hat: "pagri", hatC: "#e8a838" },
+  { robe: "#2a7a5a", robeD: "#d8a438", head: "#2a7a5a", hat: "scarf" },
+  { robe: "#efe4cc", robeD: "#3a5a78", head: "#d8b892", hat: "pagri", hatC: "#c84632" },
+  { robe: "#b84452", robeD: "#8a2e3a", head: "#e0b040", hat: "scarf" },
+  { robe: "#e2d4b8", robeD: "#5a6e3e", head: "#d8b892", hat: "pagri", hatC: "#f4efe4" },
+  { robe: "#6a4a84", robeD: "#4e3464", head: "#6a4a84", hat: "scarf" },
 ];
 
 function person(look, ghost) {
@@ -457,10 +630,15 @@ function person(look, ghost) {
   });
   body.add(ball(0.17, M(look.head), 0, 0.98, 0, 1));
   if (look.hat === "fez") body.add(cyl(0.1, 0.13, 0.17, 8, M("#b8282a"), 0, 1.16, 0));
+  else if (look.hat === "pagri") {
+    const hc = look.hatC || "#e8a838";
+    const t = ball(0.19, M(hc), 0, 1.11, 0, 1); t.scale.y = 0.68; body.add(t);
+    // Punjabi pagri turra (fan crest) on top
+    body.add(mesh(new THREE.ConeGeometry(0.08, 0.18, 5), M(hc), 0, 1.27, 0.05));
+  }
   else if (look.hat === "turban") { const t = ball(0.17, M("#f4efe4"), 0, 1.1, 0, 1); t.scale.y = 0.6; body.add(t); }
   else if (look.hat === "scarf") body.add(cyl(0.19, 0.28, 0.32, 8, M(look.robeD), 0, 0.86, -0.02));
   if (look.cloth) body.add(box(0.36, 0.12, 0.3, M(look.cloth), 0, 0.5, 0.02));
-  // no face: only a soft light where it would be
   if (!ghost) body.add(mesh(new THREE.CircleGeometry(0.09, 10), mat("#fff4dc", { emissive: "#fff4dc", emissiveIntensity: 0.5, transparent: true, opacity: 0.8 }), 0, 0.97, 0.16, { cast: false }));
   if (ghost) root.traverse((o) => { if (o.isMesh) o.castShadow = false; });
   return { root, body, arms, feet };
@@ -527,62 +705,69 @@ function horse(color = "#7a4a2a") {
 
 /* ---------- the ground, painted once on a canvas ---------- */
 const G0 = { x: -900, y: -700, w: 4500, h: 3300, s: 0.36 };
-function groundTexture(L) {
+function groundTexture(L, punjab = false) {
   const c = document.createElement("canvas");
   c.width = Math.round(G0.w * G0.s);
   c.height = Math.round(G0.h * G0.s);
   const g = c.getContext("2d");
   g.scale(G0.s, G0.s);
   g.translate(-G0.x, -G0.y);
-  g.fillStyle = "#a9a56a";
+  g.fillStyle = punjab ? "#8aa654" : "#a9a56a";
   g.fillRect(G0.x, G0.y, G0.w, G0.h);
   let seed = 9;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  // patches of greener and drier grass
   for (let i = 0; i < 80; i++) {
-    g.fillStyle = rnd() < 0.5 ? "rgba(122,150,80,.45)" : "rgba(196,178,118,.45)";
+    g.fillStyle = rnd() < 0.5 ? "rgba(104,148,68,.45)" : (punjab ? "rgba(182,196,92,.45)" : "rgba(196,178,118,.45)");
     g.beginPath();
     g.ellipse(G0.x + rnd() * G0.w, G0.y + rnd() * G0.h, 120 + rnd() * 260, 60 + rnd() * 120, rnd() * 3, 0, Math.PI * 2);
     g.fill();
   }
-  // wheat fields outside town
-  for (const [x, y, w, h, col] of [[-600, 200, 520, 380, "#d9bb62"], [-600, 700, 520, 420, "#a8b45a"], [2950, 200, 600, 420, "#d9bb62"], [2950, 760, 600, 380, "#c9a85a"], [200, 1820, 900, 380, "#d9bb62"], [1500, 1850, 900, 360, "#a8b45a"]]) {
+  // surrounding fields: yellow sarson mustard & white-bolled cotton in Punjab, wheat in Anatolia
+  const fields = punjab
+    ? [[-600, 200, 520, 380, "#ebc82c", false], [-600, 700, 520, 420, "#5c9648", true], [2950, 200, 600, 420, "#ebc82c", false], [2950, 760, 600, 380, "#d9b854", false], [200, 1820, 900, 380, "#ebc82c", false], [1500, 1850, 900, 360, "#5c9648", true]]
+    : [[-600, 200, 520, 380, "#d9bb62", false], [-600, 700, 520, 420, "#a8b45a", false], [2950, 200, 600, 420, "#d9bb62", false], [2950, 760, 600, 380, "#c9a85a", false], [200, 1820, 900, 380, "#d9bb62", false], [1500, 1850, 900, 360, "#a8b45a", false]];
+  for (const [x, y, w, h, col, cotton] of fields) {
     g.fillStyle = col;
     g.fillRect(x, y, w, h);
-    g.strokeStyle = "rgba(120,90,40,.35)";
+    g.strokeStyle = "rgba(90,74,32,.32)";
     g.lineWidth = 6;
-    for (let k = y + 30; k < y + h; k += 40) { g.beginPath(); g.moveTo(x + 10, k); g.lineTo(x + w - 10, k); g.stroke(); }
+    for (let k = y + 30; k < y + h; k += 40) {
+      g.beginPath(); g.moveTo(x + 10, k); g.lineTo(x + w - 10, k); g.stroke();
+      if (cotton) {
+        g.fillStyle = "#f9f7f0";
+        for (let cx = x + 28; cx < x + w - 20; cx += 42) { g.beginPath(); g.arc(cx, k, 7, 0, Math.PI * 2); g.fill(); }
+      }
+    }
   }
   for (let i = 0; i < 1600; i++) {
-    g.fillStyle = rnd() < 0.5 ? "#8a8a50" : "#c4bc84";
+    g.fillStyle = rnd() < 0.5 ? "#7a8a48" : "#c4bc84";
     g.fillRect(G0.x + rnd() * G0.w, G0.y + rnd() * G0.h, 5, 5);
   }
-  // the square in front of the masjid, paved
+  // the square in front of the masjid
   const Q = L.square;
-  g.fillStyle = "#c9bc9a";
+  g.fillStyle = punjab ? "#c98366" : "#c9bc9a";
   g.beginPath(); g.roundRect(Q.x - 330, Q.y - 200, 660, 360, 40); g.fill();
-  g.strokeStyle = "rgba(140,120,90,.4)"; g.lineWidth = 3;
+  g.strokeStyle = punjab ? "rgba(245,238,225,.38)" : "rgba(140,120,90,.4)"; g.lineWidth = 3;
   for (let x = Q.x - 320; x < Q.x + 330; x += 44) { g.beginPath(); g.moveTo(x, Q.y - 195); g.lineTo(x, Q.y + 155); g.stroke(); }
-  // cobbled streets
+  // cobbled / brick lanes
   const road = (d, w) => {
     const p = new Path2D(d);
     g.lineCap = "round";
     g.lineJoin = "round";
-    g.strokeStyle = "#8f8462"; g.lineWidth = w + 16; g.stroke(p);
-    g.strokeStyle = "#c2b593"; g.lineWidth = w; g.stroke(p);
+    g.strokeStyle = punjab ? "#8e543e" : "#8f8462"; g.lineWidth = w + 16; g.stroke(p);
+    g.strokeStyle = punjab ? "#c68b6c" : "#c2b593"; g.lineWidth = w; g.stroke(p);
     g.setLineDash([6, 22]);
-    g.strokeStyle = "rgba(120,104,80,.5)"; g.lineWidth = w * 0.7; g.stroke(p);
+    g.strokeStyle = "rgba(110,74,56,.45)"; g.lineWidth = w * 0.7; g.stroke(p);
     g.setLineDash([]);
   };
   L.roads.forEach(([d, w]) => road(d, w));
-  // your plot
   const F = L.field;
   g.fillStyle = "#6e5236";
   g.beginPath(); g.roundRect(F.x0 - 14, F.y0 - 14, F.x1 - F.x0 + 28, F.y1 - F.y0 + 28, 20); g.fill();
-  // the stream along the bottom
-  g.strokeStyle = "#5a8aa8"; g.lineWidth = 70; g.lineCap = "round";
+  // Ravi canal / stream along the bottom
+  g.strokeStyle = "#4c86a8"; g.lineWidth = 74; g.lineCap = "round";
   g.beginPath(); g.moveTo(-900, 1680); g.bezierCurveTo(600, 1600, 1600, 1760, 3600, 1660); g.stroke();
-  g.strokeStyle = "#8ab8d0"; g.lineWidth = 30;
+  g.strokeStyle = "#8ab8d0"; g.lineWidth = 32;
   g.beginPath(); g.moveTo(-900, 1676); g.bezierCurveTo(600, 1596, 1600, 1756, 3600, 1656); g.stroke();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -654,12 +839,12 @@ export function createVillage(el, L) {
   const lantern = new THREE.PointLight("#ffcf80", 0, 7, 1.6);
   scene.add(lantern);
 
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(G0.w * K, G0.h * K), new THREE.MeshLambertMaterial({ map: groundTexture(L) }));
+  let groundSetting = "ottoman";
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(G0.w * K, G0.h * K), new THREE.MeshLambertMaterial({ map: groundTexture(L, false) }));
   ground.rotation.x = -Math.PI / 2;
   ground.position.set((G0.x + G0.w / 2) * K, 0, (G0.y + G0.h / 2) * K);
   ground.receiveShadow = true;
   scene.add(ground);
-  // green hills round the town and blue mountains far away
   const hills = new THREE.Group();
   const hillM = [mat("#8a9a5a"), mat("#7a8a4e"), mat("#9aa466")];
   let ds = 3;
@@ -688,22 +873,28 @@ export function createVillage(el, L) {
     const key = JSON.stringify(T);
     if (key === townKey) return;
     townKey = key;
+    const punjab = T.setting === "punjab";
+    if ((punjab ? "punjab" : "ottoman") !== groundSetting) {
+      groundSetting = punjab ? "punjab" : "ottoman";
+      ground.material.map?.dispose();
+      ground.material.map = groundTexture(L, punjab);
+      ground.material.needsUpdate = true;
+    }
     if (town) { scene.remove(town); disposeTree(town); }
     town = new THREE.Group();
     const { S, night } = T;
-    town.add(myHouse(S.house, T.house || 1, night));
-    town.add(masjid(S.masjid, night));
-    town.add(konak(S.konak, night));
+    town.add(punjab ? myPunjabHouse(S.house, T.house || 1, night) : myHouse(S.house, T.house || 1, night));
+    town.add(punjab ? punjabMasjid(S.masjid, night) : masjid(S.masjid, night));
+    town.add(punjab ? punjabHaveli(S.konak, night) : konak(S.konak, night));
     town.add(bazaar(S.bazaar, night));
     town.add(grainStall(S.grain.x, S.grain.y));
-    town.add(bakery(S.bakery, night));
+    town.add(bakery(S.bakery, night, punjab));
     town.add(smithy(S.smithy, night));
-    town.add(khan(S.khan, night));
-    town.add(mektep(S.mektep, night));
-    town.add(fountain(S.fountain.x, S.fountain.y));
-    town.add(townHouse(S.neighbour, { floors: 1, h: 66, stone: "#c4b090", wins: 1, night }));
-    town.add(townHouse(S.widow, { floors: 1, h: 62, stone: "#bfae8e", wins: 1, night }));
-    // the horse pen by the khan
+    town.add(khan(S.khan, night, punjab));
+    town.add(mektep(S.mektep, night, punjab));
+    town.add(punjab ? punjabKhooh(S.fountain.x, S.fountain.y) : fountain(S.fountain.x, S.fountain.y));
+    town.add(punjab ? punjabHouse(S.neighbour, { floors: 1, h: 66, brick: "#b86446", wins: 1, night, jharokha: false }) : townHouse(S.neighbour, { floors: 1, h: 66, stone: "#c4b090", wins: 1, night }));
+    town.add(punjab ? punjabHouse(S.widow, { floors: 1, h: 62, brick: "#ae5e42", wins: 1, night, jharokha: false }) : townHouse(S.widow, { floors: 1, h: 62, stone: "#bfae8e", wins: 1, night }));
     const Hp = S.horses;
     const hx = Hp.x * K, hz = Hp.y * K;
     for (let i = 0; i < 6; i++) town.add(box(0.06, 0.6, 0.06, mat(TIMBER), hx - 1.2 + i * 0.48, 0.3, hz + 0.8));
@@ -717,20 +908,18 @@ export function createVillage(el, L) {
       h.traverse((o) => { if (o.isMesh) o.castShadow = true; });
       town.add(h);
     });
-    // the street of town houses along the top and the sides
     const row = L.houses || [];
-    row.forEach(([x, y, w, fl, c], i) => town.add(townHouse({ x, y, w, d: 110 }, { floors: fl, h: 62 + (i % 3) * 6, wall: c || LIME, stone: [STONE, "#c4b494", "#d0c2a0"][i % 3], wins: 1, night })));
-    // your plot
+    row.forEach(([x, y, w, fl, c], i) => {
+      if (punjab) town.add(punjabHouse({ x, y, w, d: 110 }, { floors: fl, h: 62 + (i % 3) * 6, brick: [BRICK, "#be6448", "#a84e36"][i % 3], upper: c || "#f0dec0", wins: 1, night, jharokha: fl >= 2 && i % 2 === 0 }));
+      else town.add(townHouse({ x, y, w, d: 110 }, { floors: fl, h: 62 + (i % 3) * 6, wall: c || LIME, stone: [STONE, "#c4b494", "#d0c2a0"][i % 3], wins: 1, night }));
+    });
     const beds = T.beds || [];
-    beds.forEach((b, i) => town.add(bed(L.field, i, Math.max(beds.length, 2), b.crop, b.stage)));
-    // a low fence round the plot
+    beds.forEach((b, i) => town.add(bed(L.field, i, Math.max(beds.length, 2), b.crop, b.stage, punjab)));
     const F = L.field;
     for (let x = F.x0 - 10; x <= F.x1 + 10; x += 60) { town.add(box(0.05, 0.42, 0.05, mat(TIMBER), x * K, 0.21, (F.y1 + 16) * K)); town.add(box(0.05, 0.42, 0.05, mat(TIMBER), x * K, 0.21, (F.y0 - 16) * K)); }
     town.add(box((F.x1 - F.x0 + 20) * K, 0.04, 0.04, mat(TIMBER), ((F.x0 + F.x1) / 2) * K, 0.34, (F.y1 + 16) * K, { cast: false }));
-    // trees
-    (L.trees || []).forEach(([k, x, y, s]) => town.add(k === "p" ? poplar(x, y, s) : k === "c" ? cypress(x, y, s) : k === "b" ? bush(x, y, s) : plane(x, y, s)));
+    (L.trees || []).forEach(([k, x, y, s]) => town.add(k === "p" ? (punjab ? plane(x, y, s * 0.95) : poplar(x, y, s)) : k === "c" ? (punjab ? plane(x, y, s) : cypress(x, y, s)) : k === "b" ? bush(x, y, s) : plane(x, y, s)));
     L.lamps.forEach(([lx, ly]) => town.add(lamp(lx, ly, night)));
-    // Ramadan and Eid lanterns over the square
     if (T.season === "ramadan" || T.season === "eid") {
       for (let i = 0; i < 12; i++) {
         const lx = L.square.x - 300 + i * 55, ly = L.square.y - 150 + Math.sin(i) * 20;
@@ -751,16 +940,28 @@ export function createVillage(el, L) {
   }
 
   /* things that move */
-  // shows you faintly only where a building stands in front of you
   const ghostM = new THREE.MeshBasicMaterial({ color: "#fff6dc", opacity: 0.42, depthWrite: false, depthFunc: THREE.GreaterDepth, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
   let me = null, ghost = null, meLook = "";
-  const folk = FOLK.concat(FOLK).slice(0, 10).map((l) => { const p = person(l); scene.add(p.root); return p; });
-  // named people of the town, made on first use
+  let folkSetting = "";
+  let folk = [];
+  const rebuildFolk = (setting) => {
+    folk.forEach((p) => scene.remove(p.root));
+    const src = setting === "punjab" ? PUNJAB_FOLK : FOLK;
+    folk = src.concat(src).slice(0, 10).map((l) => { const p = person(l); scene.add(p.root); return p; });
+    folkSetting = setting;
+  };
+  rebuildFolk("ottoman");
   const npcs = new Map();
   const bangs = new Map();
-  const getNpc = (id, lookKey) => {
-    if (!npcs.has(id)) { const p = person(PEOPLE_LOOK[lookKey] || FOLK[0]); scene.add(p.root); npcs.set(id, p); }
-    return npcs.get(id);
+  const getNpc = (id, lookKey, setting) => {
+    const k = `${setting}:${id}`;
+    if (!npcs.has(k)) {
+      const map = setting === "punjab" ? PUNJAB_LOOK : PEOPLE_LOOK;
+      const p = person(map[lookKey] || (setting === "punjab" ? PUNJAB_FOLK[0] : FOLK[0]));
+      scene.add(p.root);
+      npcs.set(k, p);
+    }
+    return npcs.get(k);
   };
   const getBang = (id, text) => {
     const k = `${id}:${text}`;
@@ -804,8 +1005,6 @@ export function createVillage(el, L) {
     lantern.intensity = sky.night ? 6 : 0;
   }
 
-  // camera: from behind and above. The player can turn it (drag), tilt it
-  // (drag up/down) and zoom (pinch or wheel).
   const look = new THREE.Vector3();
   const TILT = (54 * Math.PI) / 180;
   const view = { yaw: 0, wantYaw: 0, tilt: TILT, wantTilt: TILT, zoom: 1 };
@@ -830,15 +1029,18 @@ export function createVillage(el, L) {
 
   function frame(s) {
     const t = s.t;
-    // you (on your horse when you ride)
-    if (s.look !== meLook) {
+    const setting = s.setting || "ottoman";
+    if (setting !== folkSetting) rebuildFolk(setting);
+    const heroKey = `${setting}:${s.look}`;
+    if (heroKey !== meLook) {
       if (me) { scene.remove(me.root); scene.remove(ghost.root); }
-      const lk = PEOPLE_LOOK[s.look] || PEOPLE_LOOK.man;
+      const map = setting === "punjab" ? PUNJAB_LOOK : PEOPLE_LOOK;
+      const lk = map[s.look] || map.man;
       me = person(lk); ghost = person(lk, ghostM);
       me.root.traverse((o) => { o.renderOrder = 2; });
       ghost.root.traverse((o) => { o.renderOrder = 1; });
       scene.add(me.root, ghost.root);
-      meLook = s.look;
+      meLook = heroKey;
     }
     if (s.horse && !myHorse) { myHorse = horse("#6a3e22"); scene.add(myHorse); }
     if (myHorse) myHorse.visible = !!s.horse;
@@ -854,17 +1056,16 @@ export function createVillage(el, L) {
       myHorse.userData.legs.forEach((l, i) => { l.rotation.z = (i % 2 ? sw : -sw) * 0.5; });
       myHorse.userData.tail.rotation.z = 0.35 + Math.sin(t * 2.5) * 0.12;
     }
-    // villagers walking about
     folk.forEach((p, i) => {
       const f = s.folk[i];
       p.root.visible = !!f;
       if (f) posePerson(p, f, f.kid ? 0.72 : 1.05);
     });
-    // the named people at their places, and your family by your house
     const seen = new Set();
     for (const n of s.npcs || []) {
-      const p = getNpc(n.id, n.look);
-      seen.add(n.id);
+      const k = `${setting}:${n.id}`;
+      const p = getNpc(n.id, n.look, setting);
+      seen.add(k);
       p.root.visible = true;
       posePerson(p, { x: n.x, y: n.y, dir: n.face ? { x: s.me.x - n.x, y: s.me.y - n.y } : n.dir || { x: 0, y: 1 }, moving: !!n.moving, phase: n.phase || 0 }, n.kid ? 0.7 : 1.08);
     }

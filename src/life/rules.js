@@ -1,26 +1,60 @@
-// My Life: from peasant to town leader. The OPEN rules, shared by the app and
-// the server (worker/life.js). Nothing secret lives here: the story choices
-// and what they lead to are server-only (worker/lifeStory.js).
-//
-// Act 1 (this file): you start as a peasant with a one-room house and a small
-// plot. Crops grow on a real clock, day jobs tire you, you walk to the masjid
-// at the game's own prayer times to meet people, and a hidden good name grows
-// from your choices. Goals: marry, buy a horse, build a bigger house. When the
-// old muhtar (town leader) dies, the town votes. Act 2 (being the leader)
-// comes in a later update.
+// My Life: from peasant to town leader. Open rules shared by app and server.
+// Story choices and their hidden consequences live only in worker/lifeStory.js.
+// Supports multiple historical settings (c. 1850): Ottoman Anatolia & Punjab
+// (old Lahore), with Hijaz coming next.
 
-/* ---------- settings (the player picks one; more come later) ---------- */
+/* ---------- settings ---------- */
 export const SETTINGS = {
-  ottoman: { label: "Ottoman town", place: "Anatolia, around 1850", emoji: "🕌", open: true, blurb: "Stone houses, a covered bazaar, a caravanserai on the trade road, horses and wheat fields." },
-  punjab: { label: "Punjab town", place: "near old Lahore, around 1850", emoji: "🌾", open: false, blurb: "Havelis, wheat and cotton fields, tonga horse carts." },
-  hijaz: { label: "Hijaz port", place: "old Jeddah, around 1850", emoji: "⛵", open: false, blurb: "Hajj ships, pilgrims and sea trade." },
+  ottoman: {
+    label: "Ottoman town",
+    place: "Anatolia, around 1850",
+    emoji: "🕌",
+    open: true,
+    money: "kuruş",
+    leaderTitle: "Muhtar",
+    hallName: "Konak",
+    bakeryName: "Fırın",
+    bazaarName: "Covered Bazaar",
+    khanName: "Caravanserai",
+    cartName: "Horse cart",
+    fountainName: "Çeşme",
+    schoolName: "Mektep",
+    blurb: "Stone-and-timber houses, a domed masjid, a covered bazaar, a caravanserai on the trade road, horses and wheat fields.",
+  },
+  punjab: {
+    label: "Punjab town",
+    place: "near old Lahore, around 1850",
+    emoji: "🌾",
+    open: true,
+    money: "rupees",
+    leaderTitle: "Chaudhry",
+    hallName: "Bari Haveli",
+    bakeryName: "Tandoor",
+    bazaarName: "Anarkali Bazaar",
+    khanName: "Serai & Tonga Adda",
+    cartName: "Lahori Tonga",
+    fountainName: "Khooh (Well)",
+    schoolName: "Maktab",
+    blurb: "Carved brick havelis, a three-domed Lahori masjid, sarson mustard and cotton fields, hot tandoors and horse-drawn tongas.",
+  },
+  hijaz: {
+    label: "Hijaz port",
+    place: "old Jeddah, around 1850",
+    emoji: "⛵",
+    open: false,
+    money: "riyals",
+    leaderTitle: "Sheikh",
+    hallName: "Majlis",
+    blurb: "Coral-stone towers, Hajj ships, pilgrims from every land and Red Sea trade.",
+  },
 };
-export const MONEY = "kuruş";
+
+export const themeOf = (setting) => SETTINGS[setting] || SETTINGS.ottoman;
+export const MONEY = "kuruş"; // fallback when no setting is active
 
 /* ---------- the game's own clock ---------- */
-// Every town shares one clock. One game day = 40 real minutes, so day and
-// night come round while you play. It has nothing to do with real prayer
-// times: real prayer times LOCK the game (worker/lifePrayer.js).
+// Every town shares one 40-minute day/night clock, completely separate from
+// real prayer times (which pause the game via worker/lifePrayer.js).
 export const GAME_DAY_MS = 40 * 60 * 1000;
 export const GAME_EPOCH = Date.UTC(2026, 0, 1);
 export function gameClock(now = Date.now()) {
@@ -30,11 +64,8 @@ export function gameClock(now = Date.now()) {
   return { day, min, h: Math.floor(min / 60), m: min % 60 };
 }
 export const clockText = (min) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
-// Real milliseconds until a game minute of the day comes round.
 export const msUntilMin = (from, to) => (((to - from) % 1440) + 1440) % 1440 * (GAME_DAY_MS / 1440);
 
-// Prayer times in the game (game minutes of the day). The jama'ah at the
-// masjid lasts JAMAAH_MIN game minutes (about a minute and a half for real).
 export const GAME_PRAYERS = [
   { id: "fajr", label: "Fajr", min: 5 * 60 },
   { id: "dhuhr", label: "Dhuhr", min: 12 * 60 + 30 },
@@ -57,13 +88,8 @@ export function skyOf(min) {
 }
 
 /* ---------- strength (tiredness) ---------- */
-// Work tires you; rest comes back on a real clock. Play as long as you like:
-// when you're tired you can still help out and learn the trade, you just
-// don't get paid.
 export const STAMINA_MAX = 100;
-export const STAMINA_PER_HOUR = 20;
-// A real lesson in DeenNest (Academy lesson, Quran page read properly, Sins
-// video with its questions) gives back some strength, a few times a day.
+export const STAMINA_PER_HOUR = 24;
 export const LESSON_STAMINA = 30;
 export const LESSONS_MAX = 3;
 export const QURAN_PAGE_MS = 40000;
@@ -74,8 +100,8 @@ export function staminaAt(st, at, now = Date.now()) {
 /* ---------- skills ---------- */
 export const SKILLS = {
   farm: { label: "Farming", emoji: "🌾" },
-  craft: { label: "Baking", emoji: "🍞" },
-  trade: { label: "Trade", emoji: "⚖️" },
+  craft: { label: "Baking", emoji: "🫓" },
+  trade: { label: "Trade & Driving", emoji: "⚖️" },
 };
 const LEVELS = [0, 40, 100, 180, 300, 450, 650, 900, 1200, 1600, 2100];
 export const SKILL_MAX = LEVELS.length - 1;
@@ -87,41 +113,67 @@ export function skillLevel(xp = 0) {
 export const skillNext = (xp = 0) => LEVELS[Math.min(SKILL_MAX, skillLevel(xp) + 1)];
 
 /* ---------- day jobs ---------- */
-// One short mini-game each (src/life/games/). Pay grows with the score, your
-// skill and your good name, but money comes slowly on purpose.
+// Anyone can drive a borrowed cart/tonga at the serai/khan; owning your own
+// horse boosts carting pay by 45%!
 export const SHIFT_SECONDS = 40;
 export const MAX_SCORE = 24;
 export const JOBS = {
-  bakery: { label: "Bakery", emoji: "🍞", boss: "baker", tire: 30, pay: [10, 26], skill: "craft", blurb: "Bake the bread just right, not burnt", game: "baker" },
-  bazaar: { label: "Bazaar stall", emoji: "⚖️", boss: "cloth", tire: 30, pay: [10, 26], skill: "trade", blurb: "Serve each customer what they asked for", game: "merchant" },
-  carting: { label: "Carting", emoji: "🐎", boss: "khanci", tire: 25, pay: [26, 26], skill: "trade", blurb: "Carry goods from the caravanserai to the bazaar", needs: "horse" },
+  bakery:  { label: "Bakery", emoji: "🫓", boss: "baker", tire: 26, pay: [12, 28], skill: "craft", blurb: "Bake fresh bread just right, not burnt", game: "baker" },
+  bazaar:  { label: "Bazaar stall", emoji: "⚖️", boss: "cloth", tire: 26, pay: [12, 28], skill: "trade", blurb: "Serve each customer what they asked for", game: "merchant" },
+  carting: { label: "Tonga & Cart", emoji: "🐎", boss: "khanci", tire: 24, pay: [14, 30], skill: "trade", blurb: "Steer the road, dodge obstacles and deliver goods", game: "cart" },
 };
-export function shiftPay(job, score, skillXp, name) {
+export function jobLabel(job, setting) {
+  if (setting === "punjab") {
+    if (job === "bakery") return "Tandoor";
+    if (job === "bazaar") return "Anarkali Stall";
+    if (job === "carting") return "Tonga Run";
+  } else {
+    if (job === "bakery") return "Fırın Bakery";
+    if (job === "bazaar") return "Bazaar Stall";
+    if (job === "carting") return "Caravan Cart";
+  }
+  return JOBS[job]?.label || job;
+}
+export function shiftPay(job, score, skillXp, name, ownsHorse = false) {
   const j = JOBS[job];
   const n = Math.max(0, Math.min(MAX_SCORE, Math.round(Number(score) || 0)));
   const base = j.pay[0] + ((j.pay[1] - j.pay[0]) * n) / MAX_SCORE;
   const skill = 1 + skillLevel(skillXp) * 0.08;
   const trust = 0.85 + (Math.max(0, Math.min(100, name)) / 100) * 0.3;
-  return { total: Math.round(base * skill * trust), score: n, skill, trust };
+  const rig = job === "carting" && ownsHorse ? 1.45 : 1;
+  return { total: Math.round(base * skill * trust * rig), score: n, skill, trust, rig };
 }
 export const shiftSkill = (score) => 12 + Math.round(Math.max(0, Math.min(MAX_SCORE, score)) / 2);
 
-/* ---------- your plot ---------- */
-// Crops grow on a real clock. Ripe crops wait a day, then start to spoil.
+/* ---------- your plot & crops ---------- */
+// Internal keys (onion, chickpea, wheat) stay shared; labels & art adapt to
+// Punjab (Sarson mustard, Kapas cotton, Kanak wheat) vs Ottoman!
 export const CROPS = {
-  onion: { label: "Onions", emoji: "🧅", seed: 3, hours: 1.5, yield: 3, price: 3 },
+  onion:    { label: "Onions", emoji: "🧅", seed: 3, hours: 1.5, yield: 3, price: 3 },
   chickpea: { label: "Chickpeas", emoji: "🫘", seed: 6, hours: 4, yield: 3, price: 6 },
-  wheat: { label: "Wheat", emoji: "🌾", seed: 10, hours: 8, yield: 4, price: 9 },
+  wheat:    { label: "Wheat", emoji: "🌾", seed: 10, hours: 8, yield: 4, price: 9 },
 };
+const PUNJAB_CROPS = {
+  onion:    { label: "Sarson (Mustard)", emoji: "🌼", seed: 3, hours: 1.5, yield: 3, price: 3 },
+  chickpea: { label: "Kapas (Cotton)", emoji: "☁️", seed: 6, hours: 4, yield: 3, price: 6 },
+  wheat:    { label: "Kanak (Wheat)", emoji: "🌾", seed: 10, hours: 8, yield: 4, price: 9 },
+};
+export const cropDef = (key, setting) => (setting === "punjab" ? PUNJAB_CROPS[key] : CROPS[key]) || CROPS[key];
 export const CROP_KEYS = Object.keys(CROPS);
-export const FARM_TIRE = 6; // planting or harvesting a bed
+export const FARM_TIRE = 6;
+export const TEND_TIRE = 3;
+export const TEND_COOLDOWN_MS = 20 * 60 * 1000; // water & weed every 20 min
+export const TEND_BOOST_MS = 35 * 60 * 1000;    // shaves 35 min off grow time!
 export const SPOIL_HOURS = 24;
-export const bedsFor = (house) => 1 + Math.min(3, house || 1); // 2, 3, 4 beds
+export const bedsFor = (house) => 1 + Math.min(3, house || 1);
 export function bedState(bed, now = Date.now()) {
   if (!bed?.crop) return { stage: "empty", k: 0 };
   const c = CROPS[bed.crop];
   const k = (now - bed.at) / (c.hours * 3.6e6);
-  if (k < 1) return { stage: k < 0.5 ? "sprout" : "growing", k, ready: bed.at + c.hours * 3.6e6 };
+  if (k < 1) {
+    const canTend = !bed.tendedAt || now - bed.tendedAt >= TEND_COOLDOWN_MS;
+    return { stage: k < 0.5 ? "sprout" : "growing", k, ready: bed.at + c.hours * 3.6e6, canTend, nextTend: bed.tendedAt ? bed.tendedAt + TEND_COOLDOWN_MS : 0 };
+  }
   const late = (now - bed.at) / 3.6e6 - c.hours;
   if (late > SPOIL_HOURS * 2) return { stage: "spoiled", k: 1 };
   return { stage: late > SPOIL_HOURS ? "late" : "ripe", k: 1 };
@@ -130,70 +182,127 @@ export const cropYield = (crop, farmXp, stage) => {
   const full = CROPS[crop].yield + Math.floor(skillLevel(farmXp) / 3);
   return stage === "ripe" ? full : stage === "late" ? Math.ceil(full / 2) : 0;
 };
-// The grain merchant's prices move a little each real day.
 export function cropPrice(crop, day) {
   const h = [...`${crop}${day}`].reduce((a, ch) => (Math.imul(a, 31) + ch.charCodeAt(0)) | 0, 9);
-  const drift = ((h >>> 0) % 41 - 20) / 100; // -20% .. +20%
+  const drift = ((h >>> 0) % 41 - 20) / 100;
   return Math.max(1, Math.round(CROPS[crop].price * (1 + drift)));
 }
 
+// Daily Mandi / Bazaar orders: 2 special contracts each calendar day paying ~1.4x!
+export function dailyOrders(day, setting) {
+  const h = [...`ord:${day}:${setting}`].reduce((a, c) => (Math.imul(a, 31) + c.charCodeAt(0)) | 0, 17) >>> 0;
+  const buyers = ["baker", "khanci", "teacher", "midwife"];
+  return [0, 1].map((idx) => {
+    const ck = CROP_KEYS[(h + idx * 2) % CROP_KEYS.length];
+    const C = cropDef(ck, setting);
+    const qty = ck === "wheat" ? 3 : 3 + ((h + idx) % 2);
+    const who = buyers[(h + idx * 3) % buyers.length];
+    const unit = cropPrice(ck, day);
+    const pay = Math.round(unit * qty * 1.42) + 4;
+    return { id: `${day}-${idx}`, crop: ck, cropLabel: C.label, emoji: C.emoji, qty, who, pay };
+  });
+}
+
 /* ---------- life goals ---------- */
-export const HOUSES = [
-  null,
-  { label: "One-room house", blurb: "Where you start: one room, a hearth and a door." },
-  { label: "Two-room stone house", cost: 1200, blurb: "A proper stone house with a second room and a bigger plot." },
-  { label: "House with a courtyard", cost: 2400, blurb: "Two floors, a courtyard and a fountain. The finest house on your street." },
-];
-export const HORSE_COST = 800;
-export const MAHR = 500;         // given to the bride, hers to keep
-export const WEDDING_FEAST = 250; // the walima for the whole street
-export const MARRY_NAME = 55;     // good name needed before families say yes
-export const MARRY_KNOW = 40;     // and the family must know you this well
-export const CHILD_DAYS = [3, 9]; // real days after the wedding
-// Each real day the household eats: bread, oil, lamp oil.
+export const HOUSES_BY_SETTING = {
+  ottoman: [
+    null,
+    { label: "One-room stone cottage", blurb: "Where you start: one room, a hearth and two crop beds." },
+    { label: "Two-room timbered house", cost: 1100, blurb: "Stone ground floor, timber upper room and a 3rd crop bed." },
+    { label: "Konak-style courtyard home", cost: 2200, blurb: "Two floors, walled courtyard fountain and 4 crop beds." },
+  ],
+  punjab: [
+    null,
+    { label: "One-room kacha-pakka home", blurb: "Where you start: brick hearth, charpai verandah and two beds." },
+    { label: "Pakka brick house", cost: 1100, blurb: "Lahori red brick, carved wooden doorway and a 3rd crop bed." },
+    { label: "Courtyard Haveli", cost: 2200, blurb: "Two storeys with carved jharokha balcony, sehan fountain and 4 beds." },
+  ],
+};
+export const HOUSES = HOUSES_BY_SETTING.ottoman;
+export const housesOf = (setting) => HOUSES_BY_SETTING[setting] || HOUSES_BY_SETTING.ottoman;
+
+export const HORSE_COST = 750;
+export const MAHR = 480;
+export const WEDDING_FEAST = 220;
+export const MARRY_NAME = 55;
+export const MARRY_KNOW = 40;
+export const CHILD_DAYS = [3, 9];
 export const householdCost = (s) => 5 + (s.spouse ? 5 : 0) + (s.kids?.length || 0) * 3 + (s.horse ? 3 : 0);
 export const GOAL_XP = 30;
 
-/* ---------- the people of the town ---------- */
-// Everyone you can meet. Families for marriage are proposed to through their
-// elder; the player never sees a face (only a soft light) and there's no
-// romance: families meet families.
-export const PEOPLE = {
-  muhtar: { name: "Mehmed Ağa", role: "the muhtar, the old town leader", spot: "konak" },
-  imam: { name: "Imam Yusuf Efendi", role: "the imam of the masjid", spot: "masjid" },
-  baker: { name: "Hasan Usta", role: "the baker", spot: "bakery" },
-  cloth: { name: "Ali Bey", role: "the cloth seller in the bazaar", spot: "bazaar" },
-  grain: { name: "Rıza", role: "the grain merchant", spot: "grain" },
-  khanci: { name: "Selim", role: "keeper of the caravanserai", spot: "khan" },
-  horse: { name: "Kemal", role: "the horse trader", spot: "horses" },
-  smith: { name: "Osman Usta", role: "the blacksmith", spot: "smithy" },
-  teacher: { name: "Hoca Ahmed", role: "the teacher at the mektep", spot: "mektep" },
-  midwife: { name: "Fatma Hanım", role: "the midwife and healer", spot: "fountain" },
-  widow: { name: "Ayşe Hanım", role: "a widow raising three children", spot: "widow" },
-  farmer: { name: "Mustafa", role: "your neighbour, a farmer", spot: "neighbour" },
-  rival: { name: "Kadir Bey", role: "a rich landowner", spot: "konak" },
+/* ---------- the people of the town (per setting) ---------- */
+export const PEOPLE_BY_SETTING = {
+  ottoman: {
+    muhtar:  { name: "Mehmed Ağa", role: "the muhtar, the old town leader", spot: "konak" },
+    imam:    { name: "Imam Yusuf Efendi", role: "the imam of the masjid", spot: "masjid" },
+    baker:   { name: "Hasan Usta", role: "the master baker at the fırın", spot: "bakery" },
+    cloth:   { name: "Ali Bey", role: "the cloth seller in the covered bazaar", spot: "bazaar" },
+    grain:   { name: "Rıza", role: "the grain merchant", spot: "grain" },
+    khanci:  { name: "Selim", role: "keeper of the caravanserai", spot: "khan" },
+    horse:   { name: "Kemal", role: "the horse trader", spot: "horses" },
+    smith:   { name: "Osman Usta", role: "the blacksmith", spot: "smithy" },
+    teacher: { name: "Hoca Ahmed", role: "the teacher at the mektep", spot: "mektep" },
+    midwife: { name: "Fatma Hanım", role: "the midwife and healer", spot: "fountain" },
+    widow:   { name: "Ayşe Hanım", role: "a widow raising three children", spot: "widow" },
+    farmer:  { name: "Mustafa", role: "your neighbour, a farmer", spot: "neighbour" },
+    rival:   { name: "Kadir Bey", role: "a rich landowner", spot: "konak" },
+  },
+  punjab: {
+    muhtar:  { name: "Chaudhry Barkat Ali", role: "the old Chaudhry of the town", spot: "konak" },
+    imam:    { name: "Maulana Abdul Hakeem", role: "the imam of the Jama Masjid", spot: "masjid" },
+    baker:   { name: "Ustad Fazal Din", role: "the tandoorwala baking hot naan & kulcha", spot: "bakery" },
+    cloth:   { name: "Sheikh Kareem Bakhsh", role: "cotton & shawl merchant in Anarkali Bazaar", spot: "bazaar" },
+    grain:   { name: "Mian Allah Ditta", role: "the arhti (grain & cotton buyer) at the mandi", spot: "grain" },
+    khanci:  { name: "Munshi Ghulam Rasool", role: "keeper of the Serai & Tonga Adda", spot: "khan" },
+    horse:   { name: "Malik Sher Khan", role: "horse & tonga trader", spot: "horses" },
+    smith:   { name: "Ustad Bashir Lohar", role: "the blacksmith", spot: "smithy" },
+    teacher: { name: "Hafiz Noor Muhammad", role: "teacher at the masjid maktab", spot: "mektep" },
+    midwife: { name: "Haleema Bibi", role: "respected elder and hakim-healer", spot: "fountain" },
+    widow:   { name: "Sakina Bibi", role: "a widow raising three orphans on your lane", spot: "widow" },
+    farmer:  { name: "Chacha Iqbal", role: "your neighbour, a wheat & sarson farmer", spot: "neighbour" },
+    rival:   { name: "Sardar Zafarullah", role: "a wealthy zamindar eyeing the Chaudhry seat", spot: "konak" },
+  },
 };
-export const PEOPLE_KEYS = Object.keys(PEOPLE);
-// Families you can join by marriage (through the family's elder).
-export const FAMILIES = {
-  smith: { man: "Osman Usta's daughter Zeynep", woman: "Osman Usta's son Ömer" },
-  grain: { man: "Rıza's daughter Emine", woman: "Rıza's son Yakup" },
-  teacher: { man: "Hoca Ahmed's daughter Hatice", woman: "Hoca Ahmed's son İbrahim" },
+export const PEOPLE = PEOPLE_BY_SETTING.ottoman;
+export const peopleOf = (setting) => PEOPLE_BY_SETTING[setting] || PEOPLE_BY_SETTING.ottoman;
+export const PEOPLE_KEYS = Object.keys(PEOPLE_BY_SETTING.ottoman);
+
+export const FAMILIES_BY_SETTING = {
+  ottoman: {
+    smith:   { man: "Osman Usta's daughter Zeynep", woman: "Osman Usta's son Ömer" },
+    grain:   { man: "Rıza's daughter Emine", woman: "Rıza's son Yakup" },
+    teacher: { man: "Hoca Ahmed's daughter Hatice", woman: "Hoca Ahmed's son İbrahim" },
+  },
+  punjab: {
+    smith:   { man: "Ustad Bashir's daughter Amina", woman: "Ustad Bashir's son Bilal" },
+    grain:   { man: "Mian Allah Ditta's daughter Zainab", woman: "Mian Allah Ditta's son Hamza" },
+    teacher: { man: "Hafiz Noor Muhammad's daughter Maryam", woman: "Hafiz Noor Muhammad's son Usman" },
+  },
 };
-export const TALK_KNOW = 3;     // a chat, once per person per game day
-export const MASJID_KNOW = 7;   // meeting someone after the jama'ah
-export const MASJID_PER_DAY = 6; // jama'ahs that count each real day
+export const FAMILIES = FAMILIES_BY_SETTING.ottoman;
+export const familiesOf = (setting) => FAMILIES_BY_SETTING[setting] || FAMILIES_BY_SETTING.ottoman;
+
+export const TALK_KNOW = 3;
+export const MASJID_KNOW = 7;
+export const MASJID_PER_DAY = 6;
+
+// Qualitative standing tiers (never leaks exact hidden score, gives clear pride & feedback).
+export function standingTier(name = 50) {
+  if (name >= 78) return { tier: 5, label: "Voice of the Town", badge: "🌟" };
+  if (name >= 64) return { tier: 4, label: "Pillar of the Street", badge: "🤝" };
+  if (name >= 53) return { tier: 3, label: "Trusted Neighbour", badge: "🌿" };
+  if (name >= 42) return { tier: 2, label: "Known Resident", badge: "🏠" };
+  return { tier: 1, label: "Doubted Name", badge: "🌧️" };
+}
 
 /* ---------- the election ---------- */
-// Real days after you start: the old muhtar falls ill, dies, and the town
-// votes. Lose and you can stand again next year (a game year = 7 real days).
 export const LEADER_ILL_DAY = 11;
 export const LEADER_DIES_DAY = 13;
 export const VOTE_AFTER = 2;
 export const NEXT_YEAR_DAYS = 7;
 export const TOWNSFOLK = 40;
 
-/* ---------- seasons from the real Hijri calendar (lanterns in town) ---------- */
+/* ---------- seasons from the real Hijri calendar ---------- */
 export const SEASONS = {
   ramadan: { label: "Ramadan", emoji: "🌙" },
   eid: { label: "Eid", emoji: "🎉" },
@@ -214,7 +323,7 @@ export function seasonOf(day) {
   return null;
 }
 
-/* ---------- real prayer lock (rules; the server enforces them) ---------- */
-export const LOCK_MIN = 45;       // from the adhan: jama'ah ~20 min later, salah, tasbih
-export const JUMUAH_LOCK_MIN = 75; // Friday Dhuhr: khutbah and Jumu'ah
-export const CITY_LOCK_DAYS = 7;   // the game's city can change once a week
+/* ---------- real prayer lock ---------- */
+export const LOCK_MIN = 45;
+export const JUMUAH_LOCK_MIN = 75;
+export const CITY_LOCK_DAYS = 7;

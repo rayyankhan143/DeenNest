@@ -1,27 +1,25 @@
-// /life: the 1850s Ottoman town in low-poly 3D (drawn by Village3D.js).
-// Move with the thumb stick, WASD / arrow keys, or tap the ground; drag to
-// turn/tilt the camera and pinch or scroll to zoom. Walk up to your plot,
-// the bakery, the covered bazaar, the masjid, the caravanserai, the konak
-// and the people of the town. Nobody has a face (only a soft light).
+// /life: 1850s Ottoman Anatolia & Punjab (old Lahore) in low-poly 3D
+// (drawn by Village3D.js). Move with thumb stick, WASD / arrow keys, or tap
+// the ground; drag to orbit/tilt and pinch or scroll to zoom.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../state/auth.jsx";
 import { rng } from "../surprise/Kit.jsx";
 import { clamp } from "../anim/motion.js";
 import {
-  CROPS, CROP_KEYS, FAMILIES, FARM_TIRE, HORSE_COST, HOUSES, JOBS, LESSON_STAMINA,
-  MAHR, MARRY_KNOW, MONEY, PEOPLE, PEOPLE_KEYS, SEASONS, SKILLS, WEDDING_FEAST,
-  bedState, clockText, gameClock, msUntilMin, nextPrayer, prayerNow, skillNext, skyOf,
+  CROP_KEYS, FARM_TIRE, HORSE_COST, JOBS, LESSON_STAMINA, MAHR, MARRY_KNOW,
+  PEOPLE_KEYS, SEASONS, SETTINGS, SKILLS, TEND_TIRE, WEDDING_FEAST, bedState,
+  clockText, cropDef, familiesOf, gameClock, housesOf, jobLabel, msUntilMin,
+  nextPrayer, peopleOf, prayerNow, skillNext, skyOf, themeOf,
 } from "./rules.js";
 import { startSound, step, stopSound } from "./sound.js";
 import { createVillage } from "./Village3D.js";
 
-const WW = 2700, WH = 1750;
-const WALK_SPEED = 285;
-const RIDE_SPEED = 440;
-const REACH = 135;
+const WW = 2700;
+const WALK_SPEED = 290;
+const RIDE_SPEED = 455;
+const REACH = 138;
 
-/* ---------- where every building stands in the Ottoman town ---------- */
 export const SPOTS = {
   neighbour: { x: 300, y: 560, w: 190, d: 120 },
   house:     { x: 580, y: 560, w: 260, d: 150 },
@@ -59,7 +57,6 @@ const TREES = [
 ];
 const MAP = { square: SQUARE, field: FIELD, lamps: LAMPS, roads: ROADS, houses: HOUSES_ROW, trees: TREES };
 
-// Where each named townsperson stands so you can always find them.
 const NPC_POS = {
   muhtar:  { x: 1860, y: 605 },
   rival:   { x: 1985, y: 605 },
@@ -77,23 +74,43 @@ const NPC_POS = {
 };
 
 const LINES = {
-  muhtar:  "Keep your word and look after your street. A town remembers everything.",
-  imam:    "As-salamu alaykum. When the call comes, join us in the courtyard — that's how neighbours stay brothers.",
-  baker:   "Hot loaves since Fajr! Whenever you want a shift at the oven, step right up.",
-  cloth:   "Caravans from Aleppo brought fine cloth yesterday. Come help at the stall when you're ready.",
-  grain:   "Bring me onions, chickpeas or wheat from your plot. Honest weight, honest kuruş.",
-  khanci:  "Travellers come and go through this khan every day. Once you own a horse, I always need goods carted.",
-  horse:   "A good Anatolian horse costs 800 kuruş and carries you twice as fast.",
-  smith:   "Iron doesn't lie, friend. Strike it straight while it's glowing.",
-  teacher: "The children are learning Surat al-Fatiha today. May Allah bless those who care for the mektep.",
-  midwife: "Drink clean water from the çeşme and rest when your arms ache.",
-  widow:   "May Allah reward every neighbour who checks on our street.",
-  farmer:  "Turn the soil well and harvest on time — leave a ripe bed two days and it spoils!",
-  rival:   "Running a town takes wealth and connections, my friend. Remember that on voting day.",
+  ottoman: {
+    muhtar:  "Keep your word and look after your street. A town remembers everything.",
+    imam:    "As-salamu alaykum. When the call comes, join us in the courtyard — that's how neighbours stay brothers.",
+    baker:   "Hot loaves since Fajr! Step up to the fırın whenever you want a shift.",
+    cloth:   "Caravans from Aleppo brought fine cloth yesterday. Come serve at the stall!",
+    grain:   "Bring me onions, chickpeas or wheat — and check today's special Town Orders for bonus pay!",
+    khanci:  "Drive a caravan cart run from the khan to the bazaar any time — once you own a horse, you earn +45% more!",
+    horse:   `A sturdy Anatolian horse costs ${HORSE_COST} kuruş and carries you swiftly across town.`,
+    smith:   "Iron doesn't lie, friend. Strike it straight while it glows.",
+    teacher: "The children are reciting Surat al-Fatiha today. May Allah bless those who care for the mektep.",
+    midwife: "Drink clean water from the çeşme and rest when your arms ache.",
+    widow:   "May Allah reward every neighbour who checks on our street.",
+    farmer:  "Water your growing beds to shave half an hour off their grow time!",
+    rival:   "Running a town takes wealth and connections, my friend. Remember that on voting day.",
+  },
+  punjab: {
+    muhtar:  "Keep your zaban (word) and care for your mohalla. Lahore remembers an honest hand.",
+    imam:    "As-salamu alaykum! Come sit in the Jama Masjid sehan after jama'ah — hearts meet there.",
+    baker:   "Garama-garam naan and kulchas from the tandoor! Take a shift whenever you're ready.",
+    cloth:   "Fresh cotton and Kashmiri shawls in Anarkali Bazaar today — come run the counter!",
+    grain:   "Bring your sarson, kapas and kanak to my mandi stall — special Town Orders pay extra rupees!",
+    khanci:  "Hop onto a Lahori Tonga at the adda for a delivery run! With your own horse, you keep +45% more.",
+    horse:   `A fine Punjab mare costs ${HORSE_COST} rupees — ride fast and earn top tonga fares!`,
+    smith:   "Honest steel outlasts big boasts, bhai. Keep your work clean.",
+    teacher: "The children on the maktab verandah just finished Juz Amma. Pray for them!",
+    midwife: "Sweet cool water from the brick khooh and an honest heart — the best hakim medicine.",
+    widow:   "May Allah put barakah in every home that looks out for orphans on our lane.",
+    farmer:  "Give your sarson and cotton beds an extra watering — they'll ripen much faster!",
+    rival:   "A Chaudhry needs land and silver, friend. We'll see whom the biradari chooses at the Bari Haveli.",
+  },
 };
-const GREET = ["As-salamu alaykum!", "Wa alaykum as-salam!", "Fine weather over the hills.", "Fresh bread at Hasan Usta's fırın!", "Have you checked your plot?"];
 
-/* ---------- collision map ---------- */
+const GREET = {
+  ottoman: ["As-salamu alaykum!", "Wa alaykum as-salam!", "Fine breeze over the hills.", "Fresh loaves at Hasan Usta's fırın!", "Check today's Town Orders at Rıza's stall!"],
+  punjab:  ["As-salamu alaykum!", "Wa alaykum as-salam!", "The sarson fields look like gold today!", "Hot kulchas at Ustad Fazal Din's tandoor!", "Tonga leaving from the adda!"],
+};
+
 function blockers() {
   const out = [];
   const add = (k, pad = 0) => {
@@ -109,7 +126,6 @@ function blocked(x, y, rects) {
   return rects.some((r) => x > r.x0 && x < r.x1 && y > r.y0 && y < r.y1);
 }
 
-/* ---------- background townsfolk ---------- */
 const STOPS = [[780, 680], [1180, 690], [1480, 710], [1820, 940], [2160, 940], [1640, 1200], [1280, 1140], [920, 740], [1760, 1525]];
 function folkAt(i, t) {
   const r = rng(i * 37 + 11);
@@ -133,7 +149,6 @@ function folkAt(i, t) {
   return { x: STOPS[0][0], y: STOPS[0][1], dir: { x: 0, y: 1 }, moving: false, phase: 0 };
 }
 
-/* ---------- thumb stick ---------- */
 function Stick({ vec }) {
   const base = useRef(null);
   const [knob, setKnob] = useState(null);
@@ -167,12 +182,19 @@ const fmtLeft = (ms) => {
   return r ? `${h}h ${r}m` : `${h}h`;
 };
 
-/* ---------- the world ---------- */
 export default function World({ L, ui }) {
   const { game, events, setEvents, act, busy, err, setErr } = L;
   const { ChoiceModal, EventCard, Modal } = ui;
   const { user } = useAuth();
   const nav = useNavigate();
+
+  const setting = game.setting || "ottoman";
+  const T = themeOf(setting);
+  const P = peopleOf(setting);
+  const FAMS = familiesOf(setting);
+  const HLIST = housesOf(setting);
+  const money = T.money;
+
   const mountRef = useRef(null);
   const v3 = useRef(null);
   const [noGl, setNoGl] = useState(false);
@@ -213,7 +235,8 @@ export default function World({ L, ui }) {
   const [choiceOpen, setChoiceOpen] = useState(false);
   const [after, setAfter] = useState(false);
   const [say, setSay] = useState(null);
-  const [tut, setTut] = useState(() => !localStorage.getItem("deenhub_life_ott_tut"));
+  const tutKey = `deenhub_life_tut_${setting}`;
+  const [tut, setTut] = useState(() => !localStorage.getItem(tutKey));
   const [goalsOpen, setGoalsOpen] = useState(false);
   const [horseName, setHorseName] = useState("");
   const [voteResult, setVoteResult] = useState(null);
@@ -235,47 +258,50 @@ export default function World({ L, ui }) {
   const liveBeds = useMemo(() => game.beds.map((b) => ({ ...b, ...bedState(b, now) })), [game.beds, now]);
 
   const startJob = useCallback((job) => {
-    const J = JOBS[job];
-    if (!J) return;
-    if (J.needs && !game[J.needs]) { setErr("Buy a horse from Kemal at the caravanserai first."); return; }
-    if (J.game) nav(`/life/work/${job}`);
-    else act("work", { job, score: 16 }).then((d) => {
-      if (d?.pay) setSay(d.pay.paid ? `Carting trip done: +${d.pay.total} ${MONEY}!` : "You were tired, so you practised handling the cart (Trade skill up).");
-    });
-  }, [act, game, nav, setErr]);
+    if (!JOBS[job]) return;
+    nav(`/life/work/${job}`);
+  }, [nav]);
 
   const openPerson = useCallback((who) => {
     setPanel({ person: who });
     if (!game.people?.[who]?.talked) act("talk", { who });
   }, [act, game.people]);
 
-  /* ---------- interactive spots on the map ---------- */
+  /* ---------- interactive spots ---------- */
   const spots = useMemo(() => {
     const list = [];
     const ripeCount = liveBeds.filter((b) => b.stage === "ripe" || b.stage === "late").length;
+    const tendCount = liveBeds.filter((b) => b.canTend).length;
+    const readyOrders = (game.orders || []).filter((o) => !o.done && (game.store[o.crop] || 0) >= o.qty).length;
+
     if (game.choice) {
       list.push({ id: "choice", x: SQUARE.x, y: SQUARE.y + 10, icon: game.choice.big ? "⭐" : "💬", label: game.choice.big ? "Night before the vote" : "Today's choice", go: () => setChoiceOpen(true) });
     }
-    list.push({ id: "house", x: SPOTS.house.x, y: SPOTS.house.y + 45, icon: "🏠", label: "Your house & goals", go: () => setPanel({ house: true }) });
-    list.push({ id: "plot", x: (FIELD.x0 + FIELD.x1) / 2, y: FIELD.y0 - 25, icon: ripeCount ? "🌾" : "🌱", label: ripeCount ? `Harvest (${ripeCount} ready)` : "Your plot", go: () => setPanel({ plot: true }) });
-    list.push({ id: "masjid", x: SPOTS.masjid.x, y: SPOTS.masjid.y + 45, icon: "🕌", label: curPrayer && !prayedThis ? `Pray ${curPrayer.label} jama'ah` : "The masjid", go: () => setPanel({ masjid: true }) });
-    list.push({ id: "bakery", x: SPOTS.bakery.x, y: SPOTS.bakery.y + 45, icon: "🍞", label: "Bake at the fırın", go: () => startJob("bakery") });
-    list.push({ id: "bazaar", x: SPOTS.bazaar.x, y: SPOTS.bazaar.y + 45, icon: "⚖️", label: "Work at the bazaar", go: () => startJob("bazaar") });
-    list.push({ id: "grain", x: SPOTS.grain.x, y: SPOTS.grain.y + 45, icon: "🌾", label: "Rıza's grain stall", go: () => setPanel({ grain: true }) });
-    list.push({ id: "khan", x: SPOTS.khan.x, y: SPOTS.khan.y + 45, icon: "🏛️", label: game.horse ? "Caravanserai & carting" : "The caravanserai", go: () => setPanel({ khan: true }) });
-    list.push({ id: "horses", x: SPOTS.horses.x, y: SPOTS.horses.y + 65, icon: "🐎", label: game.horse ? `${game.horse.name} & Kemal` : "Kemal's horses", go: () => setPanel({ horses: true }) });
-    list.push({ id: "konak", x: SPOTS.konak.x, y: SPOTS.konak.y + 165, icon: "🏛️", label: game.leader.phase === "vote" ? "Voting day at the Konak!" : game.leader.phase === "campaign" ? "Stand for Muhtar" : "The Muhtar's Konak", go: () => setPanel({ konak: true }) });
-    // people you can talk to directly
+    list.push({ id: "house", x: SPOTS.house.x, y: SPOTS.house.y + 45, icon: "🏠", label: "Your home & goals", go: () => setPanel({ house: true }) });
+    list.push({
+      id: "plot", x: (FIELD.x0 + FIELD.x1) / 2, y: FIELD.y0 - 25,
+      icon: ripeCount ? "🌾" : tendCount ? "💧" : "🌱",
+      label: ripeCount ? `Harvest (${ripeCount} ripe!)` : tendCount ? `Water plot (${tendCount})` : "Your plot",
+      go: () => setPanel({ plot: true }),
+    });
+    list.push({ id: "masjid", x: SPOTS.masjid.x, y: SPOTS.masjid.y + 45, icon: "🕌", label: curPrayer && !prayedThis ? `Pray ${curPrayer.label} jama'ah` : "The Masjid", go: () => setPanel({ masjid: true }) });
+    list.push({ id: "bakery", x: SPOTS.bakery.x, y: SPOTS.bakery.y + 45, icon: "🫓", label: `Work: ${jobLabel("bakery", setting)}`, go: () => startJob("bakery") });
+    list.push({ id: "bazaar", x: SPOTS.bazaar.x, y: SPOTS.bazaar.y + 45, icon: "⚖️", label: `Work: ${jobLabel("bazaar", setting)}`, go: () => startJob("bazaar") });
+    list.push({ id: "grain", x: SPOTS.grain.x, y: SPOTS.grain.y + 45, icon: readyOrders ? "📜" : "🌾", label: readyOrders ? `Deliver Order (${readyOrders}!)` : `${P.grain.name}'s Mandi`, go: () => setPanel({ grain: true }) });
+    list.push({ id: "khan", x: SPOTS.khan.x, y: SPOTS.khan.y + 45, icon: "🐎", label: `Drive: ${jobLabel("carting", setting)}`, go: () => setPanel({ khan: true }) });
+    list.push({ id: "horses", x: SPOTS.horses.x, y: SPOTS.horses.y + 65, icon: "🐎", label: game.horse ? `${game.horse.name} & ${P.horse.name}` : `${P.horse.name}'s horses`, go: () => setPanel({ horses: true }) });
+    list.push({ id: "konak", x: SPOTS.konak.x, y: SPOTS.konak.y + 165, icon: "🏛️", label: game.leader.phase === "vote" ? `Vote at ${T.hallName}!` : game.leader.phase === "campaign" ? `Stand for ${T.leaderTitle}` : `The ${T.hallName}`, go: () => setPanel({ konak: true }) });
+
     for (const who of PEOPLE_KEYS) {
       if (who === "muhtar" && game.leader.phase !== "alive") continue;
       if (who === "rival" && game.leader.phase === "alive") continue;
       const pos = NPC_POS[who];
       if (!pos) continue;
       const hasAsk = game.promise?.who === who;
-      list.push({ id: `npc-${who}`, x: pos.x, y: pos.y + 12, icon: hasAsk ? "🤝" : "🗣️", label: `${hasAsk ? "Promise: " : ""}${PEOPLE[who].name}`, go: () => openPerson(who) });
+      list.push({ id: `npc-${who}`, x: pos.x, y: pos.y + 12, icon: hasAsk ? "🤝" : "🗣️", label: `${hasAsk ? "Promise: " : ""}${P[who].name}`, go: () => openPerson(who) });
     }
     return list;
-  }, [game, liveBeds, curPrayer, prayedThis, startJob, openPerson]);
+  }, [game, liveBeds, curPrayer, prayedThis, setting, P, T, startJob, openPerson]);
 
   const s = st.current;
   let near = null, best = REACH;
@@ -284,7 +310,6 @@ export default function World({ L, ui }) {
     if (d < best) { best = d; near = p; }
   }
 
-  /* ---------- named NPCs rendered in 3D ---------- */
   const npcs3d = useMemo(() => {
     const out = [];
     for (const who of PEOPLE_KEYS) {
@@ -295,33 +320,29 @@ export default function World({ L, ui }) {
       const bang = game.promise?.who === who ? (game.promise.status === "ask" ? "?" : "!") : null;
       out.push({ id: who, look: who, x: pos.x, y: pos.y, face: true, bang });
     }
-    if (game.choice) {
-      out.push({ id: "choice_giver", look: "teacher", x: SQUARE.x, y: SQUARE.y - 10, face: true, bang: "!" });
-    }
-    if (game.spouse) {
-      out.push({ id: "spouse", look: game.look === "man" ? "spouseW" : "spouseM", x: SPOTS.house.x - 95, y: SPOTS.house.y + 40, face: true });
-    }
+    if (game.choice) out.push({ id: "choice_giver", look: "teacher", x: SQUARE.x, y: SQUARE.y - 10, face: true, bang: "!" });
+    if (game.spouse) out.push({ id: "spouse", look: game.look === "man" ? "spouseW" : "spouseM", x: SPOTS.house.x - 95, y: SPOTS.house.y + 40, face: true });
     (game.kids || []).forEach((kid, i) => {
       out.push({ id: `kid-${i}`, look: kid.boy ? "man" : "woman", x: SPOTS.house.x - 45 + i * 48, y: SPOTS.house.y + 55, face: true, kid: true });
     });
     return out;
   }, [game.leader.phase, game.promise, game.choice, game.spouse, game.kids, game.look]);
 
-  /* ---------- waypoint / quick guide ---------- */
   const guideItems = [
     ...(curPrayer && !prayedThis ? [{ id: "pray", done: false, icon: "🕌", label: `${curPrayer.label} jama'ah at masjid`, spot: spots.find((p) => p.id === "masjid") }] : []),
-    ...(game.promise ? [{ id: "promise", done: false, icon: "🤝", label: `${game.promise.status === "ask" ? "Request from" : "Promise to"} ${game.promise.name}`, spot: spots.find((p) => p.id === `npc-${game.promise.who}`) }] : []),
+    ...(game.promise ? [{ id: "promise", done: false, icon: "🤝", label: `${game.promise.status === "ask" ? "Request:" : "Promise:"} ${game.promise.name}`, spot: spots.find((p) => p.id === `npc-${game.promise.who}`) }] : []),
     ...(game.choice ? [{ id: "choice", done: false, icon: "💬", label: game.choice.title, spot: spots.find((p) => p.id === "choice") }] : []),
-    ...(game.leader.phase === "campaign" && !game.leader.registered ? [{ id: "stand", done: false, icon: "🏛️", label: "Stand for Muhtar at Konak", spot: spots.find((p) => p.id === "konak") }] : []),
-    ...(game.leader.phase === "vote" ? [{ id: "vote", done: false, icon: "🗳️", label: "Voting day at the Konak!", spot: spots.find((p) => p.id === "konak") }] : []),
-    { id: "house_goal", done: game.goals.house, icon: "🏠", label: "Build a stone house (1,200)", spot: spots.find((p) => p.id === "house") },
-    { id: "horse_goal", done: game.goals.horse, icon: "🐎", label: "Buy a horse (800)", spot: spots.find((p) => p.id === "horses") },
+    ...(game.leader.phase === "campaign" && !game.leader.registered ? [{ id: "stand", done: false, icon: "🏛️", label: `Stand for ${T.leaderTitle}`, spot: spots.find((p) => p.id === "konak") }] : []),
+    ...(game.leader.phase === "vote" ? [{ id: "vote", done: false, icon: "🗳️", label: `Voting day at ${T.hallName}!`, spot: spots.find((p) => p.id === "konak") }] : []),
+    { id: "house_goal", done: game.goals.house, icon: "🏠", label: `Upgrade home (${HLIST[2].cost})`, spot: spots.find((p) => p.id === "house") },
+    { id: "horse_goal", done: game.goals.horse, icon: "🐎", label: `Buy a horse (${HORSE_COST})`, spot: spots.find((p) => p.id === "horses") },
     { id: "marry_goal", done: game.goals.marry, icon: "💍", label: "Marry & start a family", spot: spots.find((p) => p.id === "house") },
   ];
   const activeGuide = guideItems.find((g) => !g.done && g.spot);
   const goTo = (spot) => {
     if (!spot) return;
     setGoalsOpen(false);
+    setPanel(null);
     s.target = { x: spot.x, y: spot.y + 18, then: () => spot.go() };
   };
 
@@ -332,6 +353,7 @@ export default function World({ L, ui }) {
   const goalFar = activeGuide?.spot && Math.hypot(activeGuide.spot.x - s.x, activeGuide.spot.y - s.y) > 260 ? activeGuide.spot : null;
   const sceneRef = useRef({});
   sceneRef.current = {
+    setting,
     look: game.look === "woman" ? "woman" : "man",
     horse: !!game.horse,
     riding: ridingRef.current,
@@ -340,7 +362,6 @@ export default function World({ L, ui }) {
     goal: goalFar,
   };
 
-  // start 3D renderer once
   useEffect(() => {
     let v = null;
     try { v = createVillage(mountRef.current, MAP); } catch { setNoGl(true); return undefined; }
@@ -351,16 +372,16 @@ export default function World({ L, ui }) {
   useEffect(() => { v3.current?.setSky(sky); }, [sky, noGl]);
 
   const layout = useMemo(() => ({
+    setting,
     S: SPOTS,
     house: game.house || 1,
     night,
     beds: liveBeds.map((b) => ({ crop: b.crop, stage: b.stage })),
     season: game.season || null,
-  }), [game.house, night, liveBeds, game.season]);
+  }), [setting, game.house, night, liveBeds, game.season]);
   const layoutKey = JSON.stringify(layout);
-  useEffect(() => { v3.current?.setLayout(layout); }, [layoutKey, noGl]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { v3.current?.setLayout(layout); }, [layoutKey, noGl]);
 
-  /* ---------- game loop ---------- */
   useEffect(() => {
     let raf = 0, last = performance.now();
     const down = (e) => {
@@ -416,7 +437,7 @@ export default function World({ L, ui }) {
       if (v) {
         const sc = sceneRef.current;
         v.frame({
-          t: s.t, dt, me: s, folk: s.folk, look: sc.look,
+          t: s.t, dt, me: s, folk: s.folk, setting: sc.setting, look: sc.look,
           horse: sc.horse, riding: sc.riding, horseAt: s.horseAt,
           npcs: sc.npcs, near: sc.near, goal: sc.goal, puffs: s.puffs,
         });
@@ -434,7 +455,6 @@ export default function World({ L, ui }) {
     return () => window.removeEventListener("keydown", h);
   });
 
-  /* ---------- camera orbit, zoom & tap-to-walk ---------- */
   const touches = useRef(new Map());
   const drag = useRef(null);
   const [viewMoved, setViewMoved] = useState(false);
@@ -495,7 +515,6 @@ export default function World({ L, ui }) {
   }, []);
   const resetView = () => { v3.current?.resetView(); setViewMoved(false); };
 
-  /* ---------- events & choices ---------- */
   const showable = events.filter((x) => !x.quiet && x.kind !== "choice");
   const ev = events[0];
   useEffect(() => { if (ev && !showable.includes(ev)) setEvents((q) => q.slice(1)); });
@@ -515,7 +534,6 @@ export default function World({ L, ui }) {
     Promise.resolve(p).then(() => screen.orientation?.lock?.("landscape")).catch(() => {});
   };
 
-  /* ---------- bubbles over 3D ---------- */
   const v = v3.current;
   const nearPt = v && near ? v.project(near.x, near.y, 2.3) : null;
   let closest = null, cd = 110;
@@ -523,33 +541,35 @@ export default function World({ L, ui }) {
     const d = Math.hypot(f.x - s.x, f.y - s.y);
     if (d < cd && !(near && Math.hypot(f.x - near.x, f.y - near.y) < 95)) { cd = d; closest = { f, i }; }
   });
-  const bubbles = v && closest ? [{ i: closest.i, p: v.project(closest.f.x, closest.f.y, 1.75), text: GREET[(closest.i + Math.floor(s.t / 6)) % GREET.length] }].filter((x) => x.p.on) : [];
+  const greetList = GREET[setting] || GREET.ottoman;
+  const bubbles = v && closest ? [{ i: closest.i, p: v.project(closest.f.x, closest.f.y, 1.75), text: greetList[(closest.i + Math.floor(s.t / 6)) % greetList.length] }].filter((x) => x.p.on) : [];
 
   const goalsDone = [game.goals.house, game.goals.horse, game.goals.marry].filter(Boolean).length;
   const mahrCost = game.look === "man" ? MAHR + WEDDING_FEAST : WEDDING_FEAST;
+  const linesMap = LINES[setting] || LINES.ottoman;
 
   return (
     <div className="wd-root" onPointerDownCapture={wake} onContextMenu={(e) => e.preventDefault()}>
       <div ref={mountRef} className="wd-3d" onPointerDown={pDown} onPointerMove={pMove} onPointerUp={pUp}
         onPointerCancel={(e) => { touches.current.delete(e.pointerId); if (!touches.current.size) drag.current = null; }}
-        role="application" aria-label={`The Ottoman town of ${game.town}. Walk with the arrow keys or the stick. Drag to turn the view.`} />
+        role="application" aria-label={`The town of ${game.town}. Walk with arrow keys or the stick.`} />
       {noGl && <div className="wd-say err">Your browser can&apos;t show 3D right now. Try Chrome or Safari, or turn on hardware acceleration.</div>}
       <div className={"wd-vig" + (night ? " night" : "")} aria-hidden="true" />
       {bubbles.map((bb) => <div key={bb.i} className="wd-bubble" style={{ transform: `translate(${Math.round(bb.p.x)}px, ${Math.round(bb.p.y)}px)` }}>{bb.text}</div>)}
       {nearPt?.on && <div className="wd-near" style={{ transform: `translate(${Math.round(nearPt.x)}px, ${Math.round(nearPt.y + Math.sin(s.t * 4) * 5)}px)` }} aria-hidden="true">{near.icon}</div>}
 
-      {/* top HUD bar */}
+      {/* top HUD */}
       <div className="wd-top">
         <button type="button" className="wd-chip" onClick={() => nav("/home")} aria-label="Leave the game">✕</button>
-        <div className="wd-name">
-          <b>{game.title ? `${game.title} of ` : ""}{game.town}</b>
-          <small>Day {game.day} · {clockText(clock.min)} {night ? "🌙" : "☀️"}</small>
+        <div className="wd-name" onClick={() => setPanel({ house: true })} style={{ cursor: "pointer" }}>
+          <b>{T.emoji} {game.title ? `${game.title} of ` : ""}{game.town}</b>
+          <small>Day {game.day} · {clockText(clock.min)} {night ? "🌙" : "☀️"} · {game.standing?.badge} {game.standing?.label}</small>
         </div>
-        <button type="button" className="wd-chip gold" onClick={() => setPanel({ house: true })} aria-label={`${game.coins} ${MONEY}`}>
-          🪙 {game.coins} <small>{MONEY}</small>
+        <button type="button" className="wd-chip gold" onClick={() => setPanel({ house: true })} aria-label={`${game.coins} ${money}`}>
+          🪙 {game.coins} <small>{money}</small>
         </button>
         {gain && <span className="wd-gain" aria-live="polite">+{gain} 🪙</span>}
-        <button type="button" className="wd-chip" onClick={() => setPanel({ stamina: true })} title="Your strength (rests over real time)">
+        <button type="button" className="wd-chip" onClick={() => setPanel({ stamina: true })} title="Your strength">
           💪 {game.stamina.now}%
         </button>
         {curPrayer && !prayedThis && (
@@ -562,6 +582,9 @@ export default function World({ L, ui }) {
             🐎 {riding ? "Riding" : game.horse.name}
           </button>
         )}
+        <button type="button" className="wd-chip" onClick={() => setPanel({ map: true })} title="Quick-walk anywhere in town">
+          🧭 Places
+        </button>
         {game.season && SEASONS[game.season] && <span className="wd-chip">{SEASONS[game.season].emoji} {SEASONS[game.season].label}</span>}
         <span className="wd-grow" />
         <button type="button" className="wd-chip" onClick={() => nav("/life/journal")}>📔 Journal</button>
@@ -580,14 +603,12 @@ export default function World({ L, ui }) {
       {say && <div className="wd-say">{say}</div>}
       {err && !panel && <div className="wd-say err" onClick={() => setErr("")}>{err}</div>}
 
-      {/* controls */}
       <Stick vec={stick} />
       <button type="button" className={"wd-act" + (near ? " on" : "")} disabled={!near} onClick={() => near?.go()}>
         <span>{near ? near.icon : "✋"}</span>
         <small>{near ? near.label : "Walk up to something"}</small>
       </button>
 
-      {/* collapsible goals & town prompts */}
       {!goalsOpen ? (
         <button type="button" className="wd-chip wd-goals-chip" onClick={() => setGoalsOpen(true)}>
           🎯 Goals {goalsDone}/3{(curPrayer && !prayedThis) || game.promise || game.choice || game.leader.phase === "vote" ? " · !" : ""}
@@ -605,15 +626,14 @@ export default function World({ L, ui }) {
 
       {/* first-time welcome */}
       {tut && !showable.length && (
-        <div className="wd-tut" onClick={() => { setTut(false); localStorage.setItem("deenhub_life_ott_tut", "1"); }}>
+        <div className="wd-tut" onClick={() => { setTut(false); localStorage.setItem(tutKey, "1"); }}>
           <div>
-            <h2>Welcome to {game.town} (c. 1850)</h2>
-            <p>🌱 You start as a peasant with a one-room house, two crop beds and 60 {MONEY}.</p>
-            <p>🌾 <b>Farm &amp; work:</b> crops grow on a real clock. Bake at the fırın or serve at the bazaar for daily wages — work tires you, and even when tired you can practise your skills.</p>
-            <p>🕌 <b>In-game prayers:</b> the town has its own 40-minute day/night clock. Walk to the masjid at prayer times to meet neighbours (salah never gives game energy).</p>
-            <p>🤝 <b>Your good name:</b> choices, honesty and kept promises quietly build trust. When old {PEOPLE.muhtar.name} passes on, the town votes for a new Muhtar.</p>
-            <p className="wd-works">🕹️ Move with the stick, WASD/arrows, or tap anywhere. Drag to turn the 3D view, scroll/pinch to zoom.</p>
-            <button type="button" className="btn btn-primary">Step into town</button>
+            <h2>Welcome to {game.town}! ({T.place})</h2>
+            <p>🌱 <b>Plot &amp; watering:</b> plant {setting === "punjab" ? "sarson mustard, cotton and wheat" : "onions, chickpeas and wheat"}. Water growing beds to shave <b>35 minutes</b> off their clock, and fill <b>Town Orders</b> at the mandi for 1.4× bonus pay!</p>
+            <p>🐎 <b>3 lively jobs:</b> bake at the {T.bakeryName}, serve customers at {T.bazaarName}, or steer a <b>{T.cartName}</b> down the trade road!</p>
+            <p>🕌 <b>In-game prayers:</b> walk to the masjid at town prayer times to meet neighbours (salah never gives game energy; real prayer times pause the game).</p>
+            <p>🗳️ <b>Rise to {T.leaderTitle}:</b> build a trusted name, marry, buy a horse, upgrade your home — and win the town vote when old {P.muhtar.name} passes on!</p>
+            <button type="button" className="btn btn-primary">Step into {game.town}</button>
           </div>
         </div>
       )}
@@ -622,7 +642,7 @@ export default function World({ L, ui }) {
 
       {/* ---------- MODALS ---------- */}
       {ev && showable.includes(ev) && !choiceOpen && (
-        <EventCard ev={ev} left={showable.length - 1} onNext={() => setEvents((q) => q.slice(1))} />
+        <EventCard ev={ev} money={money} left={showable.length - 1} onNext={() => setEvents((q) => q.slice(1))} />
       )}
       {choiceOpen && game.choice && <ChoiceModal choice={game.choice} busy={busy} onPick={pick} onClose={() => setChoiceOpen(false)} />}
       {after && !ev && (
@@ -636,18 +656,57 @@ export default function World({ L, ui }) {
         </Modal>
       )}
 
-      {/* Strength / learning help */}
+      {/* Quick-Travel Town Map & People Directory */}
+      {panel?.map && (
+        <Modal onClose={() => setPanel(null)} wide>
+          <h2>🧭 {game.town} Directory (Tap to walk there)</h2>
+          <div className="lf-dir-grid">
+            {[
+              ["plot", "🌱", "Your crop plot"],
+              ["house", "🏠", "Your home & goals"],
+              ["bakery", "🫓", `Job: ${jobLabel("bakery", setting)}`],
+              ["bazaar", "⚖️", `Job: ${jobLabel("bazaar", setting)}`],
+              ["khan", "🐎", `Job: ${jobLabel("carting", setting)}`],
+              ["grain", "🌾", `${P.grain.name}'s Mandi & Orders`],
+              ["masjid", "🕌", "The Masjid"],
+              ["horses", "🐎", `${P.horse.name}'s horses`],
+              ["konak", "🏛️", `The ${T.hallName}`],
+            ].map(([id, ic, lbl]) => {
+              const sp = spots.find((p) => p.id === id);
+              return sp ? (
+                <button key={id} type="button" className="lf-dir-btn" onClick={() => goTo(sp)}>
+                  <span>{ic}</span><b>{lbl}</b>
+                </button>
+              ) : null;
+            })}
+          </div>
+          <h3>🗣️ People of {game.town}</h3>
+          <div className="lf-dir-grid">
+            {PEOPLE_KEYS.map((who) => {
+              const sp = spots.find((p) => p.id === `npc-${who}`);
+              if (!sp) return null;
+              const kn = game.people?.[who]?.k || 0;
+              return (
+                <button key={who} type="button" className="lf-dir-btn" onClick={() => goTo(sp)}>
+                  <span>{game.promise?.who === who ? "🤝" : "🗣️"}</span>
+                  <span><b>{P[who].name}</b><small className="muted"> · {kn}/100</small></span>
+                </button>
+              );
+            })}
+          </div>
+        </Modal>
+      )}
+
+      {/* Strength */}
       {panel?.stamina && (
         <Modal onClose={() => setPanel(null)}>
           <h2>💪 Your strength ({game.stamina.now}%)</h2>
           <div className="lf-progress"><span style={{ width: `${game.stamina.now}%` }} /></div>
           <p className="small muted">
-            {game.stamina.now >= 100
-              ? "You are well rested."
-              : `Strength recovers naturally over real time (full in ${fmtLeft(game.stamina.full - now)}).`}
+            {game.stamina.now >= 100 ? "You are fully rested." : `Recovers naturally over real time (full in ${fmtLeft(game.stamina.full - now)}).`}
           </p>
           <p className="small">
-            Play as long as you like: even if you&apos;re too tired for paid wages, you can still help at the bakery or bazaar to raise your skills, talk to neighbours and attend the masjid.
+            Play as long as you like: even when tired, you can practise any job mini-game to raise your skills, talk to neighbours and attend the masjid!
           </p>
           <div className="card lf-subcard">
             <b>📖 Real learning refreshes you (+{LESSON_STAMINA}% each, {game.lessons.used}/{game.lessons.max} today)</b>
@@ -661,35 +720,50 @@ export default function World({ L, ui }) {
         </Modal>
       )}
 
-      {/* Your Plot */}
+      {/* Your Plot (with interactive Water & Weed speed boost!) */}
       {panel?.plot && (
         <Modal onClose={() => { setPanel(null); setErr(""); }} wide>
           <h2>🌱 Your plot ({liveBeds.length} beds)</h2>
           <p className="small muted">
-            Crops grow on a real clock. Sell harvested sacks to Rıza at the grain stall by the bazaar. Upgrading your house adds more beds.
+            Crops grow on a real clock — and you can <b>water &amp; weed</b> each growing bed every 20 minutes to shave <b>35 minutes</b> off its timer!
           </p>
           <div className="lf-beds">
             {liveBeds.map((b, i) => {
-              const C = b.crop ? CROPS[b.crop] : null;
+              const C = b.crop ? cropDef(b.crop, setting) : null;
               return (
                 <div key={i} className={"lf-bed-card s-" + b.stage}>
                   <div className="lf-bed-head">
                     <b>Bed {i + 1}: {C ? `${C.emoji} ${C.label}` : "Empty soil"}</b>
-                    <span className="lf-badge">{b.stage === "empty" ? "Ready to plant" : b.stage === "ripe" ? "Ripe!" : b.stage === "late" ? "Pick soon!" : b.stage === "spoiled" ? "Spoiled" : `Ready in ${fmtLeft((b.ready || 0) - now)}`}</span>
+                    <span className="lf-badge">
+                      {b.stage === "empty" ? "Ready to plant" : b.stage === "ripe" ? "Ripe!" : b.stage === "late" ? "Pick soon!" : b.stage === "spoiled" ? "Spoiled" : `Ready in ${fmtLeft((b.ready || 0) - now)}`}
+                    </span>
                   </div>
                   {(b.stage === "sprout" || b.stage === "growing") && (
-                    <div className="lf-progress"><span style={{ width: `${Math.round(clamp(b.k) * 100)}%` }} /></div>
+                    <>
+                      <div className="lf-progress"><span style={{ width: `${Math.round(clamp(b.k) * 100)}%` }} /></div>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={busy || !b.canTend || game.stamina.now < TEND_TIRE}
+                        onClick={async () => {
+                          const d = await act("tend", { bed: i });
+                          if (d) setSay("💧 Watered & weeded! (-35m grow time, +5 Farming XP)");
+                        }}
+                      >
+                        {b.canTend ? `💧 Water & weed (-35m · -${TEND_TIRE}% strength)` : `💧 Watered (next in ${fmtLeft((b.nextTend || 0) - now)})`}
+                      </button>
+                    </>
                   )}
                   {(b.stage === "empty" || b.stage === "spoiled") && (
                     <div className="lf-btns">
                       {b.stage === "spoiled" ? (
                         <button type="button" disabled={busy} onClick={() => act("harvest", { bed: i })}>Clear spoiled bed</button>
                       ) : CROP_KEYS.map((ck) => {
-                        const cr = CROPS[ck];
+                        const cr = cropDef(ck, setting);
                         return (
                           <button key={ck} type="button" disabled={busy || game.coins < cr.seed || game.stamina.now < FARM_TIRE}
                             onClick={() => act("plant", { bed: i, crop: ck })}>
-                            {cr.emoji} {cr.label} ({cr.seed} {MONEY} · {cr.hours}h)
+                            {cr.emoji} {cr.label} ({cr.seed} {money} · {cr.hours}h)
                           </button>
                         );
                       })}
@@ -698,7 +772,7 @@ export default function World({ L, ui }) {
                   {(b.stage === "ripe" || b.stage === "late") && (
                     <button type="button" className="btn btn-primary btn-sm" disabled={busy || game.stamina.now < FARM_TIRE}
                       onClick={() => act("harvest", { bed: i })}>
-                      Harvest {C.label.toLowerCase()} (-{FARM_TIRE}% strength)
+                      Harvest {C.label} (-{FARM_TIRE}% strength)
                     </button>
                   )}
                 </div>
@@ -707,23 +781,53 @@ export default function World({ L, ui }) {
           </div>
           <div className="lf-store">
             <b>Storeroom:</b>
-            {CROP_KEYS.map((k) => (
-              <span key={k} className={"lf-good" + ((game.store[k] || 0) ? "" : " none")}>
-                {CROPS[k].emoji} {CROPS[k].label}: {game.store[k] || 0}
-              </span>
-            ))}
+            {CROP_KEYS.map((k) => {
+              const C = cropDef(k, setting);
+              return (
+                <span key={k} className={"lf-good" + ((game.store[k] || 0) ? "" : " none")}>
+                  {C.emoji} {C.label}: {game.store[k] || 0}
+                </span>
+              );
+            })}
           </div>
         </Modal>
       )}
 
-      {/* Rıza's Grain Stall */}
+      {/* Grain / Mandi Stall + Daily Town Orders */}
       {panel?.grain && (
-        <Modal onClose={() => { setPanel(null); setErr(""); }}>
-          <h2>🌾 Rıza&apos;s grain stall</h2>
-          <p className="small muted">Today&apos;s bazaar prices move a little each day. Higher Trade skill earns a slightly better rate.</p>
+        <Modal onClose={() => { setPanel(null); setErr(""); }} wide>
+          <h2>🌾 {P.grain.name}&apos;s Mandi Stall</h2>
+          {game.orders?.length > 0 && (
+            <div className="card lf-subcard">
+              <b>📜 Today&apos;s Special Town Orders (~1.4× bonus pay + familiarity!)</b>
+              {game.orders.map((ord) => {
+                const have = game.store[ord.crop] || 0;
+                return (
+                  <div key={ord.id} className={"lf-build" + (ord.done ? " done" : "")}>
+                    <span className="lf-build-emoji">{ord.emoji}</span>
+                    <span className="lf-build-text">
+                      <b>{ord.buyerName}: {ord.qty} sacks of {ord.cropLabel}</b>
+                      <small>You have {have}/{ord.qty} · Pays {ord.pay} {money} + trust</small>
+                    </span>
+                    {ord.done ? <span className="lf-built">Delivered ✓</span> : (
+                      <button type="button" className="btn btn-primary btn-sm" disabled={busy || have < ord.qty}
+                        onClick={async () => {
+                          const d = await act("order", { id: ord.id });
+                          if (d) setSay(`📜 Order delivered to ${ord.buyerName}: +${d.pay} ${money}!`);
+                        }}>
+                        Deliver (+{ord.pay})
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <h3>Regular Mandi Rates</h3>
           <div className="lf-build-list">
             {CROP_KEYS.map((k) => {
-              const C = CROPS[k];
+              const C = cropDef(k, setting);
               const have = game.store[k] || 0;
               const price = game.prices[k];
               return (
@@ -731,7 +835,7 @@ export default function World({ L, ui }) {
                   <span className="lf-build-emoji">{C.emoji}</span>
                   <span className="lf-build-text">
                     <b>{C.label} ({have} in store)</b>
-                    <small>Today: {price} {MONEY} per sack</small>
+                    <small>Today: {price} {money} per sack</small>
                   </span>
                   <div className="lf-btns">
                     <button type="button" disabled={busy || have < 1} onClick={() => act("sell", { crop: k, n: 1 })}>Sell 1</button>
@@ -742,22 +846,20 @@ export default function World({ L, ui }) {
             })}
           </div>
           <div className="lf-row" style={{ marginTop: 12 }}>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => openPerson("grain")}>🗣️ Talk to Rıza</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => openPerson("grain")}>🗣️ Talk to {P.grain.name}</button>
           </div>
         </Modal>
       )}
 
-      {/* The Masjid */}
+      {/* Masjid */}
       {panel?.masjid && (
         <Modal onClose={() => { setPanel(null); setErr(""); }}>
           <h2>🕌 The Town Masjid</h2>
-          <p className="small muted">
-            Town time: <b>{clockText(clock.min)}</b> (an in-game day is 40 real minutes; real prayer times pause the game instead).
-          </p>
+          <p className="small muted">Town clock: <b>{clockText(clock.min)}</b> (40 real minutes per town day; real prayer times pause the game).</p>
           {curPrayer ? (
             <div className="card lf-subcard">
               <b>🕌 {curPrayer.label} jama&apos;ah is gathered now</b>
-              <p className="small">Praying with the congregation gives no game energy or coins — afterwards you sit in the courtyard and get to know your neighbours.</p>
+              <p className="small">Praying together gives no game energy or coins — afterwards you sit in the courtyard and get to know your neighbours.</p>
               <button type="button" className="btn btn-primary" disabled={busy || prayedThis}
                 onClick={async () => {
                   const d = await act("masjid", {});
@@ -771,83 +873,85 @@ export default function World({ L, ui }) {
               </button>
             </div>
           ) : (
-            <p className="small">
-              The prayer hall is quiet right now. Next jama&apos;ah: <b>{nxtPrayer.label}</b> at {clockText(nxtPrayer.min)} (in {fmtLeft(msUntilMin(clock.min, nxtPrayer.min))}).
-            </p>
+            <p className="small">Next jama&apos;ah: <b>{nxtPrayer.label}</b> at {clockText(nxtPrayer.min)} (in {fmtLeft(msUntilMin(clock.min, nxtPrayer.min))}).</p>
           )}
           <div className="lf-row" style={{ marginTop: 10 }}>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => openPerson("imam")}>🗣️ Greet {PEOPLE.imam.name}</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => openPerson("imam")}>🗣️ Greet {P.imam.name}</button>
           </div>
         </Modal>
       )}
 
-      {/* Caravanserai */}
+      {/* Caravanserai / Serai & Tonga Adda */}
       {panel?.khan && (
         <Modal onClose={() => { setPanel(null); setErr(""); }}>
-          <h2>🏛️ The Caravanserai (Khan)</h2>
-          <p className="small">Merchants from Bursa, Konya and Aleppo rest their horses and unload crates in the courtyard.</p>
-          {game.horse ? (
-            <div className="card lf-subcard">
-              <b>🐎 Carting with {game.horse.name}</b>
-              <p className="small muted">Haul crates from the khan to the covered bazaar (~26 {MONEY}, -{JOBS.carting.tire}% strength, builds Trade skill).</p>
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => { setPanel(null); startJob("carting"); }}>
-                Run a carting trip
-              </button>
-            </div>
-          ) : (
-            <p className="small muted">Once you buy a horse from Kemal next door ({HORSE_COST} {MONEY}), Selim can hire you for well-paid carting runs.</p>
-          )}
+          <h2>🐎 {T.khanName}</h2>
+          <p className="small">
+            {setting === "punjab"
+              ? "Travellers from Amritsar, Multan and Kashmir rest in the red-brick serai while tongas rattle out toward Anarkali Bazaar."
+              : "Merchants from Bursa, Konya and Aleppo unload crates in the stone courtyard."}
+          </p>
+          <div className="card lf-subcard">
+            <b>🐎 {jobLabel("carting", setting)} (3-lane road mini-game!)</b>
+            <p className="small muted">
+              {game.horse
+                ? `Hitch ${game.horse.name} to your own ${T.cartName.toLowerCase()} for +45% bonus wages!`
+                : `Drive the serai's borrowed ${T.cartName.toLowerCase()} now — and earn +45% more once you buy your own horse from ${P.horse.name}!`}
+            </p>
+            <button type="button" className="btn btn-primary" onClick={() => { setPanel(null); startJob("carting"); }}>
+              Start {jobLabel("carting", setting)}
+            </button>
+          </div>
           <div className="lf-row" style={{ marginTop: 10 }}>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => openPerson("khanci")}>🗣️ Talk to {PEOPLE.khanci.name}</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => openPerson("khanci")}>🗣️ Talk to {P.khanci.name}</button>
           </div>
         </Modal>
       )}
 
-      {/* Kemal's Horses */}
+      {/* Horses */}
       {panel?.horses && (
         <Modal onClose={() => { setPanel(null); setErr(""); }}>
-          <h2>🐎 Kemal&apos;s horses</h2>
+          <h2>🐎 {P.horse.name}&apos;s horses</h2>
           {game.horse ? (
             <>
-              <p><b>{game.horse.name}</b> is your horse! Tap the 🐎 button in the top bar any time to mount or dismount, and take carting runs at the caravanserai.</p>
+              <p><b>{game.horse.name}</b> is your horse! Tap 🐎 in the top bar any time to ride swiftly across {game.town}, and earn +45% higher pay on every {jobLabel("carting", setting)}.</p>
               <button type="button" className="btn btn-primary btn-sm" onClick={() => { setRiding((r) => !r); setPanel(null); }}>
                 {riding ? "Dismount" : `Ride ${game.horse.name}`}
               </button>
             </>
           ) : (
             <>
-              <p className="small">A sturdy Anatolian horse costs <b>{HORSE_COST} {MONEY}</b>. You can ride across town and take carting work at the caravanserai.</p>
+              <p className="small">Your own horse costs <b>{HORSE_COST} {money}</b> — ride 55% faster across town and earn +45% more on every {T.cartName.toLowerCase()} run!</p>
               <form className="lf-row" onSubmit={async (e) => {
                 e.preventDefault();
                 const d = await act("horse", { name: horseName });
                 if (d) { setRiding(true); setPanel(null); }
               }}>
-                <input value={horseName} onChange={(e) => setHorseName(e.target.value)} placeholder="Name your horse (e.g. Rüzgar)" maxLength={16} required />
+                <input value={horseName} onChange={(e) => setHorseName(e.target.value)} placeholder={setting === "punjab" ? "Name (e.g. Badal or Sher)" : "Name (e.g. Rüzgar)"} maxLength={16} required />
                 <button type="submit" className="btn btn-primary" disabled={busy || game.coins < HORSE_COST}>
-                  Buy ({HORSE_COST} {MONEY})
+                  Buy ({HORSE_COST} {money})
                 </button>
               </form>
             </>
           )}
           <div className="lf-row" style={{ marginTop: 12 }}>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => openPerson("horse")}>🗣️ Talk to {PEOPLE.horse.name}</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => openPerson("horse")}>🗣️ Talk to {P.horse.name}</button>
           </div>
         </Modal>
       )}
 
-      {/* Named Person: talk, promises, marriage proposal */}
-      {panel?.person && PEOPLE[panel.person] && (() => {
+      {/* Named Person */}
+      {panel?.person && P[panel.person] && (() => {
         const who = panel.person;
-        const P = PEOPLE[who];
+        const personObj = P[who];
         const kn = game.people?.[who]?.k || 0;
         const pr = game.promise?.who === who ? game.promise : null;
-        const fam = FAMILIES[who];
+        const fam = FAMS[who];
         return (
           <Modal onClose={() => { setPanel(null); setErr(""); }}>
-            <h2>🗣️ {P.name}</h2>
-            <p className="small muted">{P.role[0].toUpperCase() + P.role.slice(1)} · Familiarity: {kn}/100</p>
+            <h2>🗣️ {personObj.name}</h2>
+            <p className="small muted">{personObj.role[0].toUpperCase() + personObj.role.slice(1)} · Familiarity: {kn}/100</p>
             <div className="lf-progress"><span style={{ width: `${kn}%` }} /></div>
-            <p className="lf-quote">“{LINES[who]}”</p>
+            <p className="lf-quote">“{linesMap[who]}”</p>
 
             {pr && (
               <div className="card lf-subcard">
@@ -878,14 +982,14 @@ export default function World({ L, ui }) {
 
             {fam && !game.spouse && (
               <div className="card lf-subcard">
-                <b>💍 Ask {P.name}&apos;s family about marriage</b>
+                <b>💍 Ask {personObj.name}&apos;s family about marriage</b>
                 <p className="small">
-                  Proposal to marry <b>{fam[game.look]}</b>. Requires {P.name} to know you well ({kn}/{MARRY_KNOW}), a trusted good name in town, and{" "}
-                  <b>{mahrCost} {MONEY}</b> ({game.look === "man" ? `${MAHR} mahr for the bride + ${WEDDING_FEAST} walima feast` : `${WEDDING_FEAST} walima feast`}).
+                  Proposal to marry <b>{fam[game.look]}</b>. Needs familiarity {kn}/{MARRY_KNOW}, a trusted good name, and{" "}
+                  <b>{mahrCost} {money}</b> ({game.look === "man" ? `${MAHR} mahr + ${WEDDING_FEAST} walima` : `${WEDDING_FEAST} walima`}).
                 </p>
                 <button type="button" className="btn btn-primary btn-sm" disabled={busy || kn < MARRY_KNOW || game.coins < mahrCost}
                   onClick={async () => { const d = await act("marry", { family: who }); if (d) setPanel(null); }}>
-                  Ask for marriage ({mahrCost} {MONEY})
+                  Ask for marriage ({mahrCost} {money})
                 </button>
               </div>
             )}
@@ -893,47 +997,47 @@ export default function World({ L, ui }) {
         );
       })()}
 
-      {/* The Konak & Election */}
+      {/* Konak / Bari Haveli & Election */}
       {panel?.konak && (
         <Modal onClose={() => { setPanel(null); setErr(""); }} wide>
-          <h2>🏛️ The Muhtar&apos;s Konak</h2>
-          <p className="small italic">{game.mood}</p>
+          <h2>🏛️ The {T.hallName}</h2>
+          <p className="small"><b>Your standing:</b> {game.standing?.badge} {game.standing?.label} — <i>{game.mood}</i></p>
           {game.act >= 2 && (
             <div className="card lf-subcard">
-              <b>🌟 You are the Muhtar of {game.town}!</b>
+              <b>🌟 You are the {T.leaderTitle} of {game.town}!</b>
               <p className="small">
-                Alhamdulillah — the people of {game.town} entrusted the town to you. <b>Act 2: Town Leader</b> (setting taxes and zakat, building wells, roads, school and hospital, sending caravans and the railway, court days and crises) arrives in the next update. Your town and family are saved!
+                Alhamdulillah — the households of {game.town} entrusted leadership to you. <b>Act 2: Town Leader</b> (taxes &amp; zakat, building wells, roads, school &amp; hospital, caravans &amp; railway, court days and crises) unlocks from this save next!
               </p>
             </div>
           )}
           {game.leader.phase === "alive" && (
             <>
-              <p className="small">Old <b>{PEOPLE.muhtar.name}</b> has led {game.town} for thirty years. One day the town will have to choose someone they trust to sit in this konak.</p>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => openPerson("muhtar")}>🗣️ Speak with {PEOPLE.muhtar.name}</button>
+              <p className="small">Old <b>{P.muhtar.name}</b> has served as {T.leaderTitle} of {game.town} for decades. One day the town will gather here to choose a successor they trust.</p>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => openPerson("muhtar")}>🗣️ Speak with {P.muhtar.name}</button>
             </>
           )}
           {game.leader.phase === "ill" && (
-            <p className="small"><b>{PEOPLE.muhtar.name}</b> is resting indoors, gravely ill. Neighbours are making dua for him at the masjid.</p>
+            <p className="small"><b>{P.muhtar.name}</b> is resting indoors, gravely ill. Neighbours are praying for him at the masjid.</p>
           )}
           {game.leader.phase === "campaign" && (
             <div className="card lf-subcard">
               <b>🗳️ Election in {game.leader.voteIn} day{game.leader.voteIn === 1 ? "" : "s"}</b>
               <p className="small">
-                Kadir Bey, the rich landowner, has written his name to become Muhtar. Any settled resident may stand — votes come from your good name, honesty and the neighbours who truly know you.
+                <b>{P.rival.name}</b> is standing to become {T.leaderTitle}. Enter your name — votes come from your good name, kept promises and neighbours who know you.
               </p>
               {game.leader.registered ? (
                 <p className="lf-fixed">✓ Your name is entered for the vote.</p>
               ) : (
                 <button type="button" className="btn btn-primary" disabled={busy} onClick={() => act("stand", {})}>
-                  Write your name to stand for Muhtar
+                  Stand for {T.leaderTitle}
                 </button>
               )}
             </div>
           )}
           {game.leader.phase === "vote" && (
             <div className="card lf-subcard">
-              <b>🗳️ Voting day in {game.town}!</b>
-              <p className="small">The elders and heads of every street have gathered outside the konak to count the votes.</p>
+              <b>🗳️ Voting day at the {T.hallName}!</b>
+              <p className="small">Elders and heads of every lane have gathered to count the votes.</p>
               <button type="button" className="btn btn-primary" disabled={busy}
                 onClick={async () => {
                   const d = await act("vote", {});
@@ -943,26 +1047,17 @@ export default function World({ L, ui }) {
               </button>
             </div>
           )}
-          {game.leader.results?.length > 0 && (
-            <p className="small muted" style={{ marginTop: 10 }}>
-              Past elections: {game.leader.results.map((r) => `Day ${r.d}: ${r.mine}/${r.total} (${r.won ? "Won" : "Lost"})`).join(" · ")}
-            </p>
-          )}
         </Modal>
       )}
 
-      {/* Election Result Tally */}
+      {/* Vote Tally */}
       {voteResult && (
         <Modal onClose={() => setVoteResult(null)} wide>
           <div className="lf-event">
             <p className="lf-event-icon" aria-hidden="true">{voteResult.won ? "🌟" : "📜"}</p>
-            <h2>{voteResult.won ? `Chosen as Muhtar of ${game.town}!` : "Kadir Bey wins the vote"}</h2>
-            {!voteResult.absent && (
-              <p className="lf-pay-total">Your votes: {voteResult.mine} · Kadir Bey: {voteResult.theirs}</p>
-            )}
-            <ul className="lf-why">
-              {voteResult.why.map((w, i) => <li key={i}>{w}</li>)}
-            </ul>
+            <h2>{voteResult.won ? `Chosen as ${T.leaderTitle} of ${game.town}!` : `${P.rival.name} wins the vote`}</h2>
+            {!voteResult.absent && <p className="lf-pay-total">Your votes: {voteResult.mine} · {P.rival.name}: {voteResult.theirs}</p>}
+            <ul className="lf-why">{voteResult.why.map((w, i) => <li key={i}>{w}</li>)}</ul>
             {voteResult.voters?.length > 0 && (
               <div className="lf-voters">
                 {voteResult.voters.map((vt) => (
@@ -972,40 +1067,35 @@ export default function World({ L, ui }) {
                 ))}
               </div>
             )}
-            <p className="small muted">
-              {voteResult.won
-                ? "Act 2 (Town Leader: economy, caravans & railway, defence, court days and crises) will unlock right from this save!"
-                : "If you lose, it is never the end — the town votes again next year (7 days). Keep helping neighbours, attending the masjid and trading honestly."}
-            </p>
             <button type="button" className="btn btn-primary" onClick={() => setVoteResult(null)}>Continue</button>
           </div>
         </Modal>
       )}
 
-      {/* Your House, Family, Skills & Life Goals */}
+      {/* Your Home, Goals, Skills, Setting Switcher & Admin Tools */}
       {panel?.house && (
         <Modal onClose={() => { setPanel(null); setErr(""); }} wide>
-          <h2>🏠 {HOUSES[game.house]?.label || "Your house"}</h2>
+          <h2>🏠 {HLIST[game.house]?.label || "Your home"}</h2>
           <p className="small muted">
-            {game.hero}
+            {game.hero} · {T.label}
             {game.spouse ? ` · Married to ${game.spouse.name}` : " · Unmarried"}
             {game.kids?.length ? ` · Children: ${game.kids.map((k) => k.name).join(", ")}` : ""}
-            {` · Daily household bread & oil: ${game.household} ${MONEY}`}
+            {` · Daily household cost: ${game.household} ${money}`}
           </p>
-          <p className="small italic">{game.mood}</p>
+          <p className="small"><b>Standing in {game.town}:</b> {game.standing?.badge} {game.standing?.label} — <i>{game.mood}</i></p>
 
           <h3>🎯 Act 1 Goals</h3>
           <div className="lf-build-list">
             <div className={"lf-build" + (game.goals.house ? " done" : "")}>
               <span className="lf-build-emoji">🏠</span>
               <span className="lf-build-text">
-                <b>{HOUSES[game.house + 1] ? `Upgrade: ${HOUSES[game.house + 1].label}` : "House with a courtyard (Max)"}</b>
-                <small>{HOUSES[game.house + 1]?.blurb || "Two floors, courtyard fountain and 4 plot beds."}</small>
+                <b>{HLIST[game.house + 1] ? `Upgrade: ${HLIST[game.house + 1].label}` : `${HLIST[3].label} (Max)`}</b>
+                <small>{HLIST[game.house + 1]?.blurb || "Two storeys, courtyard fountain and 4 crop beds."}</small>
               </span>
-              {HOUSES[game.house + 1] ? (
-                <button type="button" className="btn btn-primary btn-sm" disabled={busy || game.coins < HOUSES[game.house + 1].cost}
+              {HLIST[game.house + 1] ? (
+                <button type="button" className="btn btn-primary btn-sm" disabled={busy || game.coins < HLIST[game.house + 1].cost}
                   onClick={() => act("house", {})}>
-                  🪙 {HOUSES[game.house + 1].cost}
+                  🪙 {HLIST[game.house + 1].cost}
                 </button>
               ) : <span className="lf-built">Built ✓</span>}
             </div>
@@ -1013,12 +1103,12 @@ export default function World({ L, ui }) {
             <div className={"lf-build" + (game.goals.horse ? " done" : "")}>
               <span className="lf-build-emoji">🐎</span>
               <span className="lf-build-text">
-                <b>{game.horse ? `Horse: ${game.horse.name}` : "Buy a horse"}</b>
-                <small>Ride faster across town and unlock carting at the caravanserai.</small>
+                <b>{game.horse ? `Horse: ${game.horse.name}` : "Buy your own horse"}</b>
+                <small>Ride 55% faster and earn +45% wages on every {jobLabel("carting", setting)}.</small>
               </span>
               {game.horse ? <span className="lf-built">Owned ✓</span> : (
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setPanel(null); goTo(spots.find((p) => p.id === "horses")); }}>
-                  Walk to Kemal ({HORSE_COST})
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => goTo(spots.find((p) => p.id === "horses"))}>
+                  Walk to {P.horse.name} ({HORSE_COST})
                 </button>
               )}
             </div>
@@ -1027,10 +1117,10 @@ export default function World({ L, ui }) {
               <span className="lf-build-emoji">💍</span>
               <span className="lf-build-text">
                 <b>{game.spouse ? `Family with ${game.spouse.name}` : "Marry & start a family"}</b>
-                <small>Earn a good name and get to know Osman Usta, Rıza or Hoca Ahmed ({mahrCost} {MONEY}).</small>
+                <small>Build a trusted name and get to know {P.smith.name}, {P.grain.name} or {P.teacher.name} ({mahrCost} {money}).</small>
               </span>
               {game.spouse ? <span className="lf-built">Married ✓</span> : (
-                <span className="small muted">Meet families</span>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPanel({ map: true })}>Meet elders</button>
               )}
             </div>
           </div>
@@ -1049,19 +1139,45 @@ export default function World({ L, ui }) {
             })}
           </div>
 
-          <div className="wd-house" style={{ marginTop: 12 }}>
-            <button type="button" className="wd-row" onClick={() => { setPanel({ plot: true }); }}><span>🌱</span>Check your crop beds &amp; storeroom</button>
-            <button type="button" className="wd-row" onClick={() => { setPanel({ konak: true }); }}><span>🏛️</span>Muhtar &amp; election status</button>
+          {/* Switch between Ottoman Anatolia & Pakistan/Punjab towns without losing either save! */}
+          <div className="card lf-subcard">
+            <b>🌍 Play another historical setting (each setting keeps its own saved town!)</b>
+            <div className="lf-row">
+              {Object.entries(SETTINGS).filter(([, v]) => v.open).map(([k, v]) => {
+                const saved = (game.worlds || []).find((w) => w.setting === k);
+                const active = k === setting;
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    className={active ? "btn btn-primary btn-sm" : "btn btn-ghost btn-sm"}
+                    disabled={busy || active}
+                    onClick={async () => {
+                      const d = await act("switch", { setting: k });
+                      if (d) setPanel(null);
+                    }}
+                  >
+                    {v.emoji} {v.label}{active ? " (Here)" : saved ? ` (${saved.town})` : " (Start new)"}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="wd-house" style={{ marginTop: 10 }}>
+            <button type="button" className="wd-row" onClick={() => setPanel({ plot: true })}><span>🌱</span>Your crop beds &amp; watering</button>
+            <button type="button" className="wd-row" onClick={() => setPanel({ grain: true })}><span>📜</span>Today&apos;s Special Town Orders</button>
+            <button type="button" className="wd-row" onClick={() => setPanel({ konak: true })}><span>🏛️</span>{T.leaderTitle} &amp; election status</button>
             <button type="button" className="wd-row" onClick={() => nav("/life/journal")}><span>📔</span>Your journal, tawbah &amp; reflections</button>
           </div>
 
           {user?.role === "admin" && (
             <details className="lf-energy-help" style={{ marginTop: 12 }}>
               <summary>🔧 Admin testing tools</summary>
-              <p className="small muted">Test crops, strength and the 15-day election arc without waiting:</p>
-              <div className="lf-btns">
+              <div className="lf-btns" style={{ marginTop: 6 }}>
                 <button type="button" disabled={busy} onClick={() => act("admin", { do: "ripen" })}>🌾 Ripen crops</button>
                 <button type="button" disabled={busy} onClick={() => act("admin", { do: "rest" })}>💪 Full strength</button>
+                <button type="button" disabled={busy} onClick={() => act("admin", { do: "coins" })}>🪙 +500 {money}</button>
                 <button type="button" disabled={busy} onClick={() => act("admin", { do: "skip", days: 1 })}>⏩ +1 day</button>
                 <button type="button" disabled={busy} onClick={() => act("admin", { do: "skip", days: 5 })}>⏩ +5 days</button>
               </div>

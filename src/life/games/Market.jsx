@@ -36,7 +36,8 @@ function fresh() {
 
 const same = (a, b) => GOODS.every((k) => (a[k] || 0) === (b[k] || 0));
 
-export default function MarketGame({ onDone }) {
+export default function MarketGame({ setting = "ottoman", onDone }) {
+  const punjab = setting === "punjab";
   const [running, setRunning] = useState(false);
   const t = useGameClock(running);
   const svgRef = useRef(null);
@@ -81,7 +82,7 @@ export default function MarketGame({ onDone }) {
       {!running ? (
         <div className="lf-game-intro">
           <p className="lf-game-emoji" aria-hidden="true">⚖️</p>
-          <h2>Bazaar: Ali Bey's stall</h2>
+          <h2>{punjab ? "Anarkali Bazaar: Sheikh Kareem Bakhsh's stall" : "Bazaar: Ali Bey's stall"}</h2>
           <ol>
             <li>Each customer says what they want in a bubble.</li>
             <li>Tap the goods at the bottom to fill the basket. Tap Clear if you make a mistake.</li>

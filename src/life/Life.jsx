@@ -1,23 +1,25 @@
-// /life: My Life — from peasant to town leader (Act 1: 1850s Ottoman town).
-// Enforces the real-prayer-time lock first (GameCity.jsx), then opens the
-// setting picker / town creation screen, the 3D walk-around town (World.jsx),
-// the day-job mini-games, and the private journal with tawbah & reflections.
+// /life: My Life — from peasant to town leader (Act 1: 1850s Ottoman Anatolia
+// & Punjab / Old Lahore). Enforces the real-prayer-time lock first, then opens
+// the setting picker, the 3D town (World.jsx), the 3 day-job mini-games, and
+// the private journal with tawbah & Quran/Hadith reflections.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../state/auth.jsx";
 import { loadAyah, loadHadith } from "../daily/daily.js";
-import { JOBS, MONEY, SETTINGS, SKILLS } from "./rules.js";
+import { JOBS, SETTINGS, SKILLS, jobLabel, themeOf } from "./rules.js";
 import { lifeGet, lifePost } from "./api.js";
 import { PrayerLockGate } from "./GameCity.jsx";
 import World from "./World.jsx";
 import ChoiceArt from "./ChoiceArt.jsx";
 import BakeryGame from "./games/Bakery.jsx";
 import MarketGame from "./games/Market.jsx";
+import CartGame from "./games/CartGame.jsx";
 
-/* ---------- shared game state & prayer-lock watcher ---------- */
 function useLife() {
-  const [game, setGame] = useState(undefined); // undefined = loading, null = no game yet
+  const [game, setGame] = useState(undefined);
   const [lock, setLock] = useState(null);
+  const [worlds, setWorlds] = useState([]);
+  const [wantSetting, setWantSetting] = useState(null);
   const [events, setEvents] = useState([]);
   const [err, setErr] = useState("");
   const [loadErr, setLoadErr] = useState("");
@@ -26,7 +28,12 @@ function useLife() {
 
   const take = useCallback((d) => {
     if (d.lock !== undefined) setLock(d.lock);
-    if (d.game !== undefined) setGame(d.game);
+    if (d.worlds !== undefined) setWorlds(d.worlds);
+    if (d.wantSetting !== undefined) setWantSetting(d.wantSetting);
+    if (d.game !== undefined) {
+      setGame(d.game);
+      if (d.game) setWantSetting(null);
+    }
     if (d.events?.length) {
       setEvents((e) => [...e, ...d.events]);
       if (d.events.some((ev) => ev.xp)) refresh?.();
@@ -41,7 +48,6 @@ function useLife() {
 
   useEffect(() => { reload(); }, [reload]);
 
-  // Lock immediately at the exact minute of the next real Adhan in the player's city.
   useEffect(() => {
     const nextAt = lock?.next?.at;
     if (!nextAt || lock?.locked || lock?.needCity) return undefined;
@@ -61,13 +67,12 @@ function useLife() {
     finally { setBusy(false); }
   }, [take, reload]);
 
-  return { game, lock, reload, events, setEvents, err, setErr, loadErr, busy, act };
+  return { game, lock, worlds, wantSetting, reload, events, setEvents, err, setErr, loadErr, busy, act };
 }
 
-const Coins = ({ n }) => <span className={"lf-coins" + (n < 0 ? " neg" : "")}>🪙 {n} {MONEY}</span>;
+const Coins = ({ n, money = "kuruş" }) => <span className={"lf-coins" + (n < 0 ? " neg" : "")}>🪙 {n} {money}</span>;
 const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
 
-/* ---------- popups ---------- */
 function Modal({ children, onClose, wide }) {
   useEffect(() => {
     const k = (e) => { if (e.key === "Escape") onClose?.(); };
@@ -86,16 +91,16 @@ function Modal({ children, onClose, wide }) {
 
 const EVENT_ICON = {
   result: "📜", good: "🌤️", bad: "🌧️", start: "🌱", fix: "🤲",
-  work: "🧺", choice: "✍️", family: "👶", goal: "🌟", news: "🏛️", masjid: "🕌",
+  work: "🧺", choice: "✍️", family: "👶", goal: "🌟", news: "🏛️", masjid: "🕌", trade: "🌾",
 };
-function EventCard({ ev, onNext, left }) {
+function EventCard({ ev, money = "kuruş", onNext, left }) {
   return (
     <Modal onClose={onNext}>
       <div className={`lf-event k-${ev.kind}`}>
         <p className="lf-event-icon" aria-hidden="true">{EVENT_ICON[ev.kind] || "✨"}</p>
         <h2>{ev.title}</h2>
         <p className="lf-event-text">{ev.text}</p>
-        {!!ev.coins && <p className={"lf-event-coins" + (ev.coins < 0 ? " neg" : "")}>{signed(ev.coins)} {MONEY}</p>}
+        {!!ev.coins && <p className={"lf-event-coins" + (ev.coins < 0 ? " neg" : "")}>{signed(ev.coins)} {money}</p>}
         {ev.see && (
           <div className="lf-see">
             <b>SEE:</b> this happened because on day {ev.see.d} you {ev.see.past}.
@@ -129,66 +134,91 @@ function ChoiceModal({ choice, onPick, onClose, busy }) {
   );
 }
 
-/* ---------- pick setting & start a new life ---------- */
-function Start({ act, busy, err, city }) {
-  const [setting, setSetting] = useState("ottoman");
+function Start({ act, busy, err, city, defaultSetting, worlds }) {
+  const [setting, setSetting] = useState(defaultSetting || "punjab");
   const [town, setTown] = useState("");
   const [look, setLook] = useState("man");
+  useEffect(() => { if (defaultSetting) setSetting(defaultSetting); }, [defaultSetting]);
+
+  const T = themeOf(setting);
+  const existing = (worlds || []).find((w) => w.setting === setting);
+
   return (
     <div className="lf-page">
       <div className="lf-start card">
         <ChoiceArt art="village" />
         <h1>My Life: From Peasant to Town Leader</h1>
         <p className="lf-lead">
-          Begin around 1850 with a one-room house, two crop beds and your own two hands. Farm on a real clock, take day jobs in town, meet neighbours after jama&apos;ah at the masjid, and build a good name through your choices.
+          Choose your 1850s world — <b>Punjab (near old Lahore)</b> or <b>Ottoman Anatolia</b>. Each setting has its own architecture, crops, jobs, townsfolk and 16 story dilemmas, and you can play both!
         </p>
 
         <div className="lf-settings-grid" role="radiogroup" aria-label="Choose a setting">
-          {Object.entries(SETTINGS).map(([key, item]) => (
-            <button
-              key={key}
-              type="button"
-              disabled={!item.open}
-              className={"lf-setting-card" + (setting === key ? " on" : "") + (!item.open ? " soon" : "")}
-              onClick={() => item.open && setSetting(key)}
-            >
-              <div className="lf-setting-top">
-                <span>{item.emoji} <b>{item.label}</b></span>
-                <em className="lf-badge">{item.open ? "Act 1 ready" : "Coming soon"}</em>
-              </div>
-              <small className="muted">{item.place}</small>
-              <p className="small">{item.blurb}</p>
-            </button>
-          ))}
+          {Object.entries(SETTINGS).map(([key, item]) => {
+            const saved = (worlds || []).find((w) => w.setting === key);
+            return (
+              <button
+                key={key}
+                type="button"
+                disabled={!item.open}
+                className={"lf-setting-card" + (setting === key ? " on" : "") + (!item.open ? " soon" : "")}
+                onClick={() => item.open && setSetting(key)}
+              >
+                <div className="lf-setting-top">
+                  <span>{item.emoji} <b>{item.label}</b></span>
+                  <em className="lf-badge">{saved ? `Saved: ${saved.town}` : item.open ? "Playable now" : "Coming soon"}</em>
+                </div>
+                <small className="muted">{item.place}</small>
+                <p className="small">{item.blurb}</p>
+              </button>
+            );
+          })}
         </div>
 
-        <ul className="lf-rules small">
-          <li>🌾 <b>Real-clock farming &amp; skills:</b> crops take hours to ripen; long sessions build skills even after paid shifts tire you.</li>
-          <li>🕌 <b>Salah comes first:</b> the town runs on its own clock (prayer lock active for <b>{city}</b>). Salah never gives game energy.</li>
-          <li>🗳️ <b>Act 1 goals &amp; election:</b> marry, buy a horse, build a stone house — and stand for Muhtar when the old leader passes away.</li>
-        </ul>
+        {existing ? (
+          <div className="lf-row">
+            <button type="button" className="btn btn-primary lf-big" disabled={busy} onClick={() => act("switch", { setting })}>
+              Enter {existing.town} ({T.label}) →
+            </button>
+          </div>
+        ) : (
+          <>
+            <ul className="lf-rules small">
+              <li>🌾 <b>Active farming &amp; Town Orders:</b> crops grow on a real clock, watering shaves 35 minutes off, and special Mandi Orders pay 1.4× bonus {T.money}.</li>
+              <li>🐎 <b>3 lively mini-games:</b> {T.bakeryName}, {T.bazaarName}, and the 3-lane <b>{T.cartName} Run</b>!</li>
+              <li>🕌 <b>Salah comes first:</b> town prayers run on an in-game clock (real prayer lock active for <b>{city}</b>). Salah never gives game energy.</li>
+              <li>🗳️ <b>Rise to {T.leaderTitle}:</b> marry, buy a horse, build a {setting === "punjab" ? "haveli" : "stone house"} — and win the town vote!</li>
+            </ul>
 
-        <form className="lf-start-form" onSubmit={(e) => { e.preventDefault(); act("start", { setting, town, look }); }}>
-          <label>
-            Name your Ottoman town
-            <input value={town} onChange={(e) => setTown(e.target.value)} maxLength={24} placeholder="e.g. Akşehir or Hisar" required />
-          </label>
-          <fieldset>
-            <legend>You play as</legend>
-            {[["man", "A man"], ["woman", "A woman"]].map(([k, l]) => (
-              <button key={k} type="button" className={"lf-pick" + (look === k ? " on" : "")} onClick={() => setLook(k)}>{l}</button>
-            ))}
-          </fieldset>
-          {err && <p className="lf-err">{err}</p>}
-          <button type="submit" className="btn btn-primary lf-big" disabled={busy}>Begin Act 1: Peasant</button>
-        </form>
+            <form className="lf-start-form" onSubmit={(e) => { e.preventDefault(); act("start", { setting, town, look }); }}>
+              <label>
+                Name your {T.label.toLowerCase()}
+                <input
+                  value={town}
+                  onChange={(e) => setTown(e.target.value)}
+                  maxLength={24}
+                  placeholder={setting === "punjab" ? "e.g. Baghbanpura or Raviabad" : "e.g. Akşehir or Hisar"}
+                  required
+                />
+              </label>
+              <fieldset>
+                <legend>You play as</legend>
+                {[["man", "A man"], ["woman", "A woman"]].map(([k, l]) => (
+                  <button key={k} type="button" className={"lf-pick" + (look === k ? " on" : "")} onClick={() => setLook(k)}>{l}</button>
+                ))}
+              </fieldset>
+              {err && <p className="lf-err">{err}</p>}
+              <button type="submit" className="btn btn-primary lf-big" disabled={busy}>
+                Begin in {T.label}
+              </button>
+            </form>
+          </>
+        )}
       </div>
     </div>
   );
 }
 
-/* ---------- day-job mini-games ---------- */
-const GAMES = { bakery: BakeryGame, bazaar: MarketGame };
+const GAMES = { bakery: BakeryGame, bazaar: MarketGame, carting: CartGame };
 function Work({ L }) {
   const { job } = useParams();
   const { game, act, busy, err } = L;
@@ -196,7 +226,8 @@ function Work({ L }) {
   const nav = useNavigate();
   const J = JOBS[job];
   const Game = J?.game ? GAMES[job] : null;
-  if (!J || !Game || !game.jobs.includes(job)) {
+  const T = themeOf(game.setting);
+  if (!J || !Game) {
     return <div className="lf-page"><p className="card">That job isn&apos;t open yet. <Link to="/life">Back to town</Link></p></div>;
   }
   const willPay = game.stamina.now >= J.tire;
@@ -206,18 +237,20 @@ function Work({ L }) {
     return (
       <div className="lf-page">
         <section className="card lf-pay">
-          <h2>{J.emoji} Shift finished!</h2>
+          <h2>{J.emoji} {jobLabel(job, game.setting)} finished!</h2>
           {pay.paid ? (
-            <p className="lf-pay-total">Wages earned: <Coins n={pay.total} /></p>
+            <p className="lf-pay-total">Wages earned: <Coins n={pay.total} money={T.money} /></p>
           ) : (
-            <p className="small muted">You were too tired for paid wages, so you helped out and practised the craft.</p>
+            <p className="small muted">You were tired, so you practised the craft without taking wages.</p>
           )}
           <p className="lf-fixed">+{pay.xp} {sk.emoji} {sk.label} skill XP</p>
-          <p className="small muted">Your skill level and your hidden good name in town both shape what people pay you.</p>
+          {job === "carting" && !game.horse && (
+            <p className="small muted">Tip: once you buy your own horse, every {jobLabel("carting", game.setting)} pays +45% more!</p>
+          )}
           <div className="lf-row">
             <Link className="btn btn-primary" to="/life">Back to {game.town}</Link>
             <button type="button" className="btn btn-ghost" onClick={() => setPay(null)}>
-              Work another shift (💪 {game.stamina.now}%)
+              Play another shift (💪 {game.stamina.now}%)
             </button>
           </div>
         </section>
@@ -229,10 +262,12 @@ function Work({ L }) {
     <div className="lf-page lf-work">
       <div className="lf-work-top">
         <Link to="/life" className="lf-back">← {game.town}</Link>
-        <span className="lf-coins">💪 {game.stamina.now}% {!willPay && "(Skill practice only)"}</span>
+        <span className="lf-coins">💪 {game.stamina.now}% {!willPay && "(Skill practice)"}</span>
       </div>
       <Game
         key={pay ? 1 : 0}
+        setting={game.setting}
+        ownsHorse={!!game.horse}
         look={game.look}
         onDone={async (score) => {
           const d = await act("work", { job, score });
@@ -246,7 +281,6 @@ function Work({ L }) {
   );
 }
 
-/* ---------- private journal, tawbah & live ayah/hadith reflection ---------- */
 function Reflection({ items }) {
   const [ayah, setAyah] = useState(null);
   const [hadith, setHadith] = useState(null);
@@ -280,6 +314,7 @@ function Reflection({ items }) {
 
 function Journal({ L }) {
   const { game, act, busy, err } = L;
+  const T = themeOf(game.setting);
   const [said, setSaid] = useState({});
   const weeks = useMemo(() => {
     const m = new Map();
@@ -298,18 +333,18 @@ function Journal({ L }) {
     <div className="lf-page">
       <div className="lf-work-top">
         <Link to="/life" className="lf-back">← {game.town}</Link>
-        <Coins n={game.coins} />
+        <Coins n={game.coins} money={T.money} />
       </div>
-      <h1 className="lf-title">📔 {game.hero}&apos;s journal</h1>
-      <p className="muted">Every choice you made in {game.town}, week by week, with something to think about. Nobody else ever sees this page.</p>
+      <h1 className="lf-title">📔 {game.hero}&apos;s journal ({game.town})</h1>
+      <p className="muted">Every choice you made in {game.town}, week by week, with Quran &amp; Hadith reflections. Private to you.</p>
       <div className="card lf-tawbah">
         <b>🤲 Making it right (Tawbah)</b>
         <p className="small">
-          If a choice doesn&apos;t sit right with you, you can go back, admit it and put it right. It costs {MONEY}, heals your standing in town, and stops any harm that hasn&apos;t happened yet.
+          If a past choice troubles your heart, you can go back, admit it and put it right. It costs {T.money}, heals your standing, and stops harm that hasn&apos;t happened yet.
         </p>
       </div>
       {err && <p className="lf-err">{err}</p>}
-      {!weeks.length && <p className="card">No choices made yet. Walk to the square in front of the masjid to face your first one.</p>}
+      {!weeks.length && <p className="card">No choices made yet. Walk to the masjid square to face your first one.</p>}
       {weeks.map(([w, items]) => (
         <section key={w} className="card lf-week">
           <h2>Week {w}</h2>
@@ -346,13 +381,23 @@ function Journal({ L }) {
   );
 }
 
-/* ---------- main router ---------- */
 export default function Life() {
   const L = useLife();
   if (L.game === undefined && !L.lock) return <div className="page-loading" role="status" aria-label="Loading"><span /></div>;
   if (L.loadErr) return <div className="lf-page"><p className="card">{L.loadErr}</p></div>;
   if (L.lock?.needCity || L.lock?.locked) return <PrayerLockGate lock={L.lock} onReady={L.reload} />;
-  if (L.game === null) return <Start act={L.act} busy={L.busy} err={L.err} city={L.lock?.city || "your city"} />;
+  if (L.game === null) {
+    return (
+      <Start
+        act={L.act}
+        busy={L.busy}
+        err={L.err}
+        city={L.lock?.city || "your city"}
+        defaultSetting={L.wantSetting || "punjab"}
+        worlds={L.worlds}
+      />
+    );
+  }
   return (
     <Routes>
       <Route index element={<World L={L} ui={{ ChoiceModal, EventCard, Modal }} />} />

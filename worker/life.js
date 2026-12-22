@@ -1,34 +1,18 @@
-// My Life: from peasant to town leader (src/life/). Act 1, the Ottoman town.
-// The whole game runs here, on the server, so money can't be faked and nobody
-// can read what a choice leads to. One row per player (life_towns.state = JSON).
-// Open rules in src/life/rules.js, the choices in worker/lifeStory.js (server
-// only), the real prayer lock in worker/lifePrayer.js.
-//
-//   GET  /api/life?day=YYYY-MM-DD    -> { lock, game } (game is null while locked)
-//   POST /api/life/start   {setting, town, look}
-//   POST /api/life/work    {job, score}     a day-job shift (tires you)
-//   POST /api/life/plant   {bed, crop}      /harvest {bed}   your plot (real clock)
-//   POST /api/life/sell    {crop, n}        to the grain merchant
-//   POST /api/life/talk    {who}            a chat (once per person per game day)
-//   POST /api/life/masjid                   join the jama'ah at a game prayer time: meet people
-//   POST /api/life/promise {do: accept|decline|keep}
-//   POST /api/life/choose  {id, option}     today's choice      /fix {id} tawbah
-//   POST /api/life/horse   {name}           /house             /marry {family}
-//   POST /api/life/stand                    stand for muhtar   /vote  hear the result
-//   POST /api/life/earn    {source}         strength back for a real lesson
-//   POST /api/life/admin   {do}             admins only: skip days, ripen, rest (for testing)
-//
-// Time: crops, strength and promises run on the real clock. A "day" for
-// choices, expenses and the story is the player's real calendar day. The town's
-// clock (day and night, game prayer times) is shared by everyone (rules.js).
+// My Life: from peasant to town leader (src/life/). Act 1, supporting BOTH
+// Ottoman Anatolia and Punjab (old Lahore, Pakistan) around 1850.
+// Players can keep a separate saved town in each open setting and switch
+// between them any time without losing progress.
 import {
-  CHILD_DAYS, CROPS, FAMILIES, FARM_TIRE, GOAL_XP, HORSE_COST, HOUSES, JOBS, LEADER_DIES_DAY, LEADER_ILL_DAY,
-  LESSONS_MAX, LESSON_STAMINA, MAHR, MARRY_KNOW, MARRY_NAME, MASJID_KNOW, MASJID_PER_DAY, NEXT_YEAR_DAYS, PEOPLE,
-  PEOPLE_KEYS, SETTINGS, SKILLS, STAMINA_MAX, TALK_KNOW, TOWNSFOLK, VOTE_AFTER, WEDDING_FEAST, bedState, bedsFor,
-  cropPrice, cropYield, gameClock, householdCost, prayerNow, seasonOf, shiftPay, shiftSkill, skillLevel, staminaAt,
+  CHILD_DAYS, CROPS, FARM_TIRE, GOAL_XP, HORSE_COST, JOBS, LEADER_DIES_DAY, LEADER_ILL_DAY,
+  LESSONS_MAX, LESSON_STAMINA, MAHR, MARRY_KNOW, MARRY_NAME, MASJID_KNOW, MASJID_PER_DAY,
+  NEXT_YEAR_DAYS, PEOPLE_KEYS, SETTINGS, SKILLS, STAMINA_MAX, TALK_KNOW, TEND_BOOST_MS,
+  TEND_COOLDOWN_MS, TEND_TIRE, TOWNSFOLK, VOTE_AFTER, WEDDING_FEAST, bedState, bedsFor,
+  cropDef, cropPrice, cropYield, dailyOrders, familiesOf, gameClock, householdCost,
+  housesOf, jobLabel, peopleOf, prayerNow, seasonOf, shiftPay, shiftSkill, skillLevel,
+  staminaAt, standingTier, themeOf,
 } from "../src/life/rules.js";
 import { hasProfanity } from "./community.js";
-import { BAD_DAYS, CAMPAIGN, GOOD_DAYS, STORY, findChoice } from "./lifeStory.js";
+import { badDaysFor, campaignFor, findChoice, goodDaysFor, storyFor } from "./lifeStory.js";
 import { PRAYER_TABLES, cityRoutes, lockState } from "./lifePrayer.js";
 
 export const LIFE_TABLES = [
@@ -40,8 +24,14 @@ export const LIFE_TABLES = [
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP
   )`,
-  // Real lessons that gave strength back. source is unique per player:
-  // academy:<course>:<lesson>, sin:<id>, quran:<day>:<page>.
+  `CREATE TABLE IF NOT EXISTS life_worlds (
+    user_id INTEGER NOT NULL,
+    setting TEXT NOT NULL,
+    town TEXT NOT NULL,
+    state TEXT NOT NULL,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, setting)
+  )`,
   `CREATE TABLE IF NOT EXISTS life_energy (
     user_id INTEGER NOT NULL,
     source TEXT NOT NULL,
@@ -63,7 +53,6 @@ function dayOf(v) {
 const daysBetween = (a, b) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 864e5);
 const shiftDay = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 
-// Repeatable "random" numbers, so reloading never re-rolls anything.
 function seeded(n) {
   let a = (Number(n) || 0) * 2654435761 + 1013;
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -74,19 +63,27 @@ const firstName = (n) => String(n || "").trim().split(/\s+/)[0].slice(0, 20) || 
 const cleanName = (v, max) => String(v || "").trim().replace(/\s+/g, " ").slice(0, max);
 const okName = (v, min, max) => v.length >= min && v.length <= max && /^[\p{L}\p{M} '-]+$/u.test(v) && !hasProfanity(v);
 
-const BOY_NAMES = ["Yusuf", "Ömer", "Ali", "Hamza", "İsmail", "Bilal", "Salih", "Zekeriya"];
-const GIRL_NAMES = ["Meryem", "Hatice", "Asiye", "Rukiye", "Esma", "Sümeyye", "Safiye", "Hafsa"];
+const BABY_NAMES = {
+  ottoman: {
+    boy: ["Yusuf", "Ömer", "Ali", "Hamza", "İsmail", "Bilal", "Salih", "Zekeriya"],
+    girl: ["Meryem", "Hatice", "Asiye", "Rukiye", "Esma", "Sümeyye", "Safiye", "Hafsa"],
+  },
+  punjab: {
+    boy: ["Abdullah", "Hamza", "Bilal", "Usman", "Hassan", "Ibrahim", "Tariq", "Zayd"],
+    girl: ["Fatima", "Ayesha", "Zainab", "Maryam", "Khadija", "Hafsa", "Ruqayyah", "Amina"],
+  },
+};
 
-/* ---------- a new life ---------- */
 function newGame(setting, town, hero, look, day, now) {
   return {
-    v: 2, setting, town, hero, look, startDay: day, day, coins: 60,
+    v: 3, setting, town, hero, look, startDay: day, day, coins: 70,
     st: STAMINA_MAX, stAt: now, skills: { farm: 0, craft: 0, trade: 0 },
     beds: [{ crop: null }, { crop: null }], store: { onion: 0, chickpea: 0, wheat: 0 },
+    ordersDone: [],
     name: 50, lies: 0, kept: 0, broken: 0,
     people: {}, prayed: [], masjid: { day, n: 0 },
     house: 1, horse: null, spouse: null, kids: [],
-    promise: null, promiseNext: now + 20 * 60000,
+    promise: null, promiseNext: now + 15 * 60000,
     choices: [], choiceDay: null, pending: [], log: [],
     xp: [], lessons: { day, n: 0 }, flags: {},
     act: 1, tries: 0, voteIdx: LEADER_DIES_DAY + VOTE_AFTER, registered: false, campaign: null, results: [],
@@ -101,19 +98,19 @@ function addLog(s, ev) {
 }
 const know = (s, who) => s.people[who]?.k || 0;
 function addKnow(s, who, n) {
-  if (!PEOPLE[who] || !n) return;
+  if (!PEOPLE_KEYS.includes(who) || !n) return;
   const p = s.people[who] || (s.people[who] = { k: 0, t: -1 });
   p.k = clampN(p.k + n, 0, 100);
 }
 function apply(s, eff) {
-  if (eff.coins) s.coins += eff.coins;
+  if (eff.coins) s.coins = Math.max(0, s.coins + eff.coins);
   if (eff.name) s.name = clampN(s.name + eff.name, 0, 100);
   if (eff.know) for (const [w, n] of Object.entries(eff.know)) addKnow(s, w, n);
 }
 const stamina = (s, now) => staminaAt(s.st, s.stAt, now);
 function setStamina(s, v, now) { s.st = clampN(v, 0, STAMINA_MAX); s.stAt = now; }
 
-/* ---------- the old muhtar and the election ---------- */
+/* ---------- leader & election ---------- */
 function leaderPhase(s) {
   const d = daysBetween(s.startDay, s.day);
   if (s.act >= 2) return { phase: "won" };
@@ -123,12 +120,9 @@ function leaderPhase(s) {
   return { phase: "vote", d };
 }
 
-// Who votes for you. Named people vote from how well they know and trust you
-// and your good name; the rest of the town from your good name, how many
-// people know you, your family and home. Dishonesty and broken promises cost
-// votes, and bought votes are found out.
 function tally(s, uid) {
-  const r = seeded(uid * 97 + s.tries * 13 + 5);
+  const P = peopleOf(s.setting);
+  const r = seeded(uid * 97 + s.tries * 13 + hashStr(s.setting));
   const named = PEOPLE_KEYS.filter((k) => k !== "rival" && k !== "muhtar");
   const voters = named.map((k) => {
     const score = know(s, k) * 0.6 + s.name * 0.4 - s.lies * 5 - s.broken * 3 + (s.campaign === "talk" ? 4 : 0);
@@ -142,36 +136,37 @@ function tally(s, uid) {
   share = clampN(share, 0.03, 0.92);
   const folk = clampN(Math.round(TOWNSFOLK * share + (r() - 0.5) * 4), 0, TOWNSFOLK);
   const mine = folk + voters.filter((v) => v.yes).length;
-  const total = TOWNSFOLK + named.length + 1; // + Kadir Bey himself
+  const total = TOWNSFOLK + named.length + 1;
   const theirs = total - mine;
   const why = [];
   if (s.name >= 65) why.push("People say you are honest in trade and keep your word.");
-  else if (s.name < 45) why.push("Some people weren't sure they could trust you.");
-  if (knownBy >= 6) why.push(`${knownBy} people in town know you well.`);
-  else why.push("Many people barely know you yet. Being at the masjid and helping out is how they get to.");
-  if (s.lies) why.push(s.lies >= 3 ? "Stories of your dishonesty went round the town." : "Someone remembered a time you weren't honest.");
+  else if (s.name < 45) why.push("Some neighbours weren't sure they could trust you.");
+  if (knownBy >= 6) why.push(`${knownBy} respected people in town know you well.`);
+  else why.push("Many households barely know you yet — meeting people after prayers at the masjid and filling town orders builds bonds.");
+  if (s.lies) why.push(s.lies >= 3 ? "Stories of dishonesty went round the bazaar." : "Someone remembered a time you weren't straightforward.");
   if (s.broken) why.push("People remembered a promise you didn't keep.");
   if (s.kept >= 2) why.push("People remembered promises you kept.");
-  if (bought) why.push("The qadi found out about the money given to families. Most of them voted against you.");
-  if (s.spouse) why.push("A settled family man or woman is trusted more.");
-  return { mine, theirs, total, won: mine > theirs, voters: voters.map((v) => ({ who: v.who, name: PEOPLE[v.who].name, yes: v.yes })), folk, why };
+  if (bought) why.push("Elders found out about money sent to households before the vote — most turned against it.");
+  if (s.spouse) why.push("A settled family household carries extra trust.");
+  return { mine, theirs, total, won: mine > theirs, voters: voters.map((v) => ({ who: v.who, name: P[v.who].name, yes: v.yes })), folk, why };
 }
 
-/* ---------- a new real day ---------- */
+/* ---------- daily advance ---------- */
 function advance(s, day, uid) {
   const events = [];
   if (day <= s.day) return events;
+  const P = peopleOf(s.setting);
+  const T = themeOf(s.setting);
   const gap = Math.min(7, daysBetween(s.day, day));
   s.day = day;
   const idx = daysBetween(s.startDay, day);
-  // results of earlier choices that are due
   const due = s.pending.filter((p) => p.due <= idx);
   s.pending = s.pending.filter((p) => p.due > idx);
   for (const p of due) {
     if (p.kind === "repay") {
       s.coins += p.coins;
       addKnow(s, p.who, 4);
-      events.push(addLog(s, { kind: "good", title: "Paid back", text: `${PEOPLE[p.who].name} paid back the ${p.coins} kuruş you lent, exactly as promised.`, coins: p.coins }));
+      events.push(addLog(s, { kind: "good", title: "Paid back", text: `${P[p.who].name} paid back the ${p.coins} ${T.money} you lent, right on time.`, coins: p.coins }));
       continue;
     }
     const c = findChoice(p.c);
@@ -180,55 +175,57 @@ function advance(s, day, uid) {
     apply(s, item);
     events.push(addLog(s, { kind: "result", title: c.title, text: item.text, coins: item.coins || 0, see: { d: p.from + 1, past: c.options[p.o].past } }));
   }
-  // the household eats (each day you were away too, up to a week)
   const cost = householdCost(s) * gap;
   s.coins = Math.max(0, s.coins - cost);
-  events.push({ kind: "home", title: "Household", text: `Bread, oil and lamp oil for your household: ${cost} kuruş.`, coins: -cost, quiet: true });
-  // a small good or bad thing (barakah follows a good name)
-  const r = seeded(uid * 1000 + idx);
+  events.push({ kind: "home", title: "Household", text: `Flour, oil and lamp oil for your household: ${cost} ${T.money}.`, coins: -cost, quiet: true });
+  const r = seeded(uid * 1000 + idx + hashStr(s.setting));
   const roll = r();
-  const pGood = 0.1 + (s.name / 100) * 0.35;
-  const pBad = 0.06 + ((100 - s.name) / 100) * 0.22;
-  const size = 8 + Math.floor(r() * 12);
+  const pGood = 0.12 + (s.name / 100) * 0.35;
+  const pBad = 0.05 + ((100 - s.name) / 100) * 0.2;
+  const size = 9 + Math.floor(r() * 13);
+  const goods = goodDaysFor(s.setting);
+  const bads = badDaysFor(s.setting);
   if (roll < pGood) {
     s.coins += size;
-    events.push(addLog(s, { kind: "good", title: "A good day", text: GOOD_DAYS[Math.floor(r() * GOOD_DAYS.length)], coins: size }));
+    events.push(addLog(s, { kind: "good", title: "A blessed day", text: goods[Math.floor(r() * goods.length)], coins: size }));
   } else if (roll < pGood + pBad) {
     const loss = Math.min(s.coins, Math.round(size * 0.8));
     s.coins -= loss;
-    events.push(addLog(s, { kind: "bad", title: "A hard day", text: BAD_DAYS[Math.floor(r() * BAD_DAYS.length)], coins: -loss }));
+    events.push(addLog(s, { kind: "bad", title: "A hard day", text: bads[Math.floor(r() * bads.length)], coins: -loss }));
   }
-  // children
   if (s.spouse && s.kids.length < CHILD_DAYS.length && daysBetween(s.spouse.day, day) >= CHILD_DAYS[s.kids.length]) {
     const boy = r() < 0.5;
-    const list = boy ? BOY_NAMES : GIRL_NAMES;
-    const name = list[(Math.abs(hashStr(s.town)) + s.kids.length * 3) % list.length];
+    const pool = (BABY_NAMES[s.setting] || BABY_NAMES.ottoman)[boy ? "boy" : "girl"];
+    const name = pool[(Math.abs(hashStr(s.town)) + s.kids.length * 3) % pool.length];
     s.kids.push({ name, boy, day });
-    events.push(addLog(s, { kind: "family", title: "Alhamdulillah, a baby!", text: `${boy ? "A son" : "A daughter"} is born to your family. You name ${boy ? "him" : "her"} ${name}. Fatma Hanım, the midwife, says mother and baby are well.` }));
+    events.push(addLog(s, { kind: "family", title: "Alhamdulillah, a baby!", text: `${boy ? "A son" : "A daughter"} is born to your household. You name ${boy ? "him" : "her"} ${name}. ${P.midwife.name} says mother and baby are doing well.` }));
   }
   leaderNews(s, events);
   return events;
 }
 
-// The muhtar's illness and death arrive as news once.
 function leaderNews(s, events) {
   const ph = leaderPhase(s);
+  const P = peopleOf(s.setting);
+  const T = themeOf(s.setting);
   if (["ill", "campaign", "vote"].includes(ph.phase) && !s.flags.ill) {
     s.flags.ill = true;
-    events.push(addLog(s, { kind: "news", title: "The muhtar is ill", text: `${PEOPLE.muhtar.name}, the old muhtar, has fallen ill. People pray for him at the masjid. Some are already asking who could lead the town after him.` }));
+    events.push(addLog(s, { kind: "news", title: `The ${T.leaderTitle} is ill`, text: `${P.muhtar.name}, the old ${T.leaderTitle}, has fallen gravely ill. Neighbours pray for him at the masjid, and elders whisper about who could lead ${s.town} next.` }));
   }
   if (["campaign", "vote"].includes(ph.phase) && !s.flags.died) {
     s.flags.died = true;
-    events.push(addLog(s, { kind: "news", title: "Inna lillahi wa inna ilayhi raji'un", text: `${PEOPLE.muhtar.name} has passed away. The whole town prayed his janazah. In ${VOTE_AFTER} days the town will choose a new muhtar. Go to the konak (the muhtar's house) to stand. Kadir Bey, the rich landowner, is standing too.` }));
+    events.push(addLog(s, { kind: "news", title: "Inna lillahi wa inna ilayhi raji'un", text: `${P.muhtar.name} has passed away. The whole town prayed his janazah. In ${VOTE_AFTER} days ${s.town} will choose a new ${T.leaderTitle}. Visit the ${T.hallName} to stand against ${P.rival.name}.` }));
   }
 }
 
-/* ---------- promises: people ask you for help ---------- */
-const PROMISE_ASK_MS = 6 * 3.6e6;  // an ask waits this long for an answer
-const PROMISE_DUE_MS = 24 * 3.6e6; // then you have a day to keep it
-const PROMISE_GAP_MS = 4 * 3.6e6;  // and the next ask comes a while later
+/* ---------- neighbour promises ---------- */
+const PROMISE_ASK_MS = 6 * 3.6e6;
+const PROMISE_DUE_MS = 24 * 3.6e6;
+const PROMISE_GAP_MS = 3 * 3.6e6;
 function sync(s, now, uid) {
   const events = [];
+  const P = peopleOf(s.setting);
+  const T = themeOf(s.setting);
   const p = s.promise;
   if (p && p.status === "ask" && now > p.until) { s.promise = null; s.promiseNext = now + PROMISE_GAP_MS; }
   if (p && p.status === "open" && now > p.due) {
@@ -237,49 +234,59 @@ function sync(s, now, uid) {
     s.broken += 1;
     s.name = clampN(s.name - 5, 0, 100);
     addKnow(s, p.who, -15);
-    events.push(addLog(s, { kind: "bad", title: "A promise not kept", text: `${PEOPLE[p.who].name} waited for you. ${p.text.replace(/\.$/, "")}: you said you would, and didn't. People talk.` }));
+    events.push(addLog(s, { kind: "bad", title: "A promise not kept", text: `${P[p.who].name} waited for you. ${p.text.replace(/\.$/, "")}: you gave your word and didn't come.` }));
   }
   if (!s.promise && now >= s.promiseNext) {
-    const r = seeded(uid * 31 + Math.floor(now / PROMISE_GAP_MS));
+    const r = seeded(uid * 31 + Math.floor(now / PROMISE_GAP_MS) + hashStr(s.setting));
     const ph = leaderPhase(s).phase;
     const who = PEOPLE_KEYS.filter((k) => k !== "rival" && !(k === "muhtar" && ph !== "alive"));
     const w = who[Math.floor(r() * who.length)];
     const kinds = ["goods", "labour", "loan"];
     const kind = kinds[Math.floor(r() * kinds.length)];
-    const P = PEOPLE[w].name;
+    const pname = P[w].name;
     let ask;
     if (kind === "goods") {
       const crop = ["onion", "chickpea", "wheat"][Math.floor(r() * 3)];
+      const clabel = cropDef(crop, s.setting).label.toLowerCase();
       const n = 2 + Math.floor(r() * 2);
-      ask = { kind, crop, n, text: `Bring ${P} ${n} sacks of ${CROPS[crop].label.toLowerCase()}`, line: `"My family is short of ${CROPS[crop].label.toLowerCase()}. Could you bring me ${n} sacks by tomorrow? I'll pay the bazaar price."` };
+      ask = { kind, crop, n, text: `Bring ${pname} ${n} sacks of ${clabel}`, line: `"My household needs ${clabel}. Could you bring me ${n} sacks by tomorrow? I'll pay the full mandi rate."` };
     } else if (kind === "labour") {
-      ask = { kind, tire: 20, text: `Help ${P} with heavy work`, line: `"I need strong hands for a few hours: carrying, mending, lifting. Could you come and help me by tomorrow?"` };
+      ask = { kind, tire: 18, text: `Help ${pname} with heavy work`, line: `"I need a strong pair of hands for a few hours — lifting, stacking and mending. Can you help me by tomorrow?"` };
     } else {
       const coins = 20 + Math.floor(r() * 3) * 10;
-      ask = { kind, coins, text: `Lend ${P} ${coins} kuruş`, line: `"Could you lend me ${coins} kuruş until the end of the week? I'll pay back every coin, not one more, not one less."` };
+      ask = { kind, coins, text: `Lend ${pname} ${coins} ${T.money}`, line: `"Could you lend me ${coins} ${T.money} for three days? Qard hasanah — every coin back, not one more, not one less."` };
     }
     s.promise = { id: Math.floor(now / 1000), who: w, status: "ask", until: now + PROMISE_ASK_MS, ...ask };
   }
   return events;
 }
-const showPromise = (p) => p && { id: p.id, who: p.who, name: PEOPLE[p.who].name, status: p.status, kind: p.kind, text: p.text, line: p.line, crop: p.crop || null, n: p.n || 0, coins: p.coins || 0, tire: p.tire || 0, until: p.status === "ask" ? p.until : p.due };
+const showPromise = (p, setting) => p && {
+  id: p.id, who: p.who, name: peopleOf(setting)[p.who].name, status: p.status, kind: p.kind,
+  text: p.text, line: p.line, crop: p.crop || null, n: p.n || 0, coins: p.coins || 0,
+  tire: p.tire || 0, until: p.status === "ask" ? p.until : p.due,
+};
 
 /* ---------- today's choice ---------- */
-function choiceOrder(uid) {
-  const r = seeded(uid * 7 + 101);
-  const ids = STORY.map((c) => c.id);
+function choiceOrder(uid, setting) {
+  const list = storyFor(setting);
+  const r = seeded(uid * 7 + 101 + hashStr(setting));
+  const ids = list.map((c) => c.id);
   for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
   return ids;
 }
 function todayChoice(s, uid) {
   if (s.choiceDay === s.day) return null;
+  const camp = campaignFor(s.setting);
   const ph = leaderPhase(s).phase;
-  if (ph === "campaign" && s.registered && !s.campaign) return CAMPAIGN;
+  if (ph === "campaign" && s.registered && !s.campaign) return camp;
   const done = new Set(s.choices.map((c) => c.id));
-  const next = choiceOrder(uid).find((id) => !done.has(id));
+  const next = choiceOrder(uid, s.setting).find((id) => !done.has(id));
   return next ? findChoice(next) : null;
 }
-const showChoice = (c) => c && { id: c.id, art: c.art, title: c.title, text: c.text, big: !!c.big, options: c.options.map((o, i) => ({ i, label: o.label, coins: o.coins || 0 })) };
+const showChoice = (c) => c && {
+  id: c.id, art: c.art, title: c.title, text: c.text, big: !!c.big,
+  options: c.options.map((o, i) => ({ i, label: o.label, coins: o.coins || 0 })),
+};
 
 function journal(s) {
   return s.choices.map((ch) => {
@@ -289,47 +296,50 @@ function journal(s) {
   }).filter(Boolean);
 }
 
-// How the town feels about you (never the number itself).
 function moodOf(s) {
   const n = s.name;
-  if (n >= 70) return "People greet you by name and stop to talk. Your word is trusted in this town.";
-  if (n >= 55) return "People nod to you in the street. Your name is a good one.";
-  if (n >= 40) return "The town goes about its day. Most people don't know much about you yet.";
-  return "People lower their voices when you pass.";
+  if (n >= 70) return "Neighbours greet you warmly by name and ask your counsel. Your word is trusted across town.";
+  if (n >= 55) return "People nod with respect in the lane. Your name carries a good scent.";
+  if (n >= 40) return "The town goes about its business. Most households are still getting to know you.";
+  return "People lower their voices when you walk past.";
 }
 
-function goals(s) {
-  return {
-    marry: !!s.spouse,
-    horse: !!s.horse,
-    house: s.house >= 2,
-  };
-}
-
-function myView(s, uid, now) {
+function myView(s, uid, now, worlds) {
   const st = stamina(s, now);
   const ph = leaderPhase(s);
   const gday = gameClock(now).day;
+  const T = themeOf(s.setting);
+  const P = peopleOf(s.setting);
+  const ordersDone = new Set(s.ordersDone || []);
+  const orders = dailyOrders(s.day, s.setting).map((o) => ({
+    ...o,
+    buyerName: P[o.who]?.name || o.who,
+    done: ordersDone.has(o.id),
+  }));
   return {
-    setting: s.setting, town: s.town, hero: s.hero, look: s.look, act: s.act, title: s.act >= 2 ? "Muhtar" : null,
+    setting: s.setting, town: s.town, hero: s.hero, look: s.look, act: s.act,
+    title: s.act >= 2 ? T.leaderTitle : null,
+    worlds,
     day: daysBetween(s.startDay, s.day) + 1, coins: s.coins,
-    stamina: { now: Math.floor(st), max: STAMINA_MAX, full: st >= STAMINA_MAX ? 0 : now + ((STAMINA_MAX - st) / 20) * 3.6e6 },
+    standing: standingTier(s.name),
+    stamina: { now: Math.floor(st), max: STAMINA_MAX, full: st >= STAMINA_MAX ? 0 : now + ((STAMINA_MAX - st) / 24) * 3.6e6 },
     skills: Object.fromEntries(Object.keys(SKILLS).map((k) => [k, { xp: s.skills[k] || 0, level: skillLevel(s.skills[k] || 0) }])),
-    beds: s.beds.map((b) => ({ crop: b.crop, at: b.at || 0, ...bedState(b, now) })),
+    beds: s.beds.map((b) => ({ crop: b.crop, at: b.at || 0, tendedAt: b.tendedAt || 0, ...bedState(b, now) })),
     store: { ...s.store },
     prices: Object.fromEntries(Object.keys(CROPS).map((k) => [k, cropPrice(k, s.day)])),
+    orders,
     people: Object.fromEntries(PEOPLE_KEYS.map((k) => [k, { k: know(s, k), talked: s.people[k]?.t === gday }])),
     prayed: s.prayed.filter((x) => x.startsWith(`${gday}-`)).map((x) => x.split("-")[1]),
     masjidLeft: Math.max(0, MASJID_PER_DAY - (s.masjid.day === s.day ? s.masjid.n : 0)),
     house: s.house, horse: s.horse, spouse: s.spouse, kids: s.kids,
-    goals: goals(s),
-    promise: showPromise(s.promise),
+    goals: { marry: !!s.spouse, horse: !!s.horse, house: s.house >= 2 },
+    promise: showPromise(s.promise, s.setting),
     choice: showChoice(todayChoice(s, uid)),
     leader: { ...ph, registered: s.registered, tries: s.tries, results: s.results.slice(-3) },
     mood: moodOf(s),
     log: s.log.slice(-30).reverse(),
     journal: journal(s),
-    jobs: Object.keys(JOBS).filter((j) => !JOBS[j].needs || s[JOBS[j].needs]),
+    jobs: Object.keys(JOBS),
     lessons: { used: s.lessons.day === s.day ? s.lessons.n : 0, max: LESSONS_MAX },
     household: householdCost(s),
     season: seasonOf(s.day)?.id || null,
@@ -337,16 +347,33 @@ function myView(s, uid, now) {
 }
 
 export function lifeRoutes({ json, readJson, currentUser }) {
+  async function listWorlds(env, uid) {
+    try {
+      const rows = (await env.DB.prepare("SELECT setting, town FROM life_worlds WHERE user_id = ?").bind(uid).all())?.results || [];
+      return rows;
+    } catch { return []; }
+  }
   async function load(env, uid) {
-    const r = await env.DB.prepare("SELECT state FROM life_towns WHERE user_id = ?").bind(uid).first();
+    const r = await env.DB.prepare("SELECT setting, town, state FROM life_towns WHERE user_id = ?").bind(uid).first();
     if (!r) return null;
-    try { return JSON.parse(r.state); } catch { return null; }
+    try {
+      const parsed = JSON.parse(r.state);
+      parsed.setting = parsed.setting || r.setting || "ottoman";
+      return parsed;
+    } catch { return null; }
   }
   async function save(env, uid, s) {
-    await env.DB.prepare("UPDATE life_towns SET state = ?, town = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?").bind(JSON.stringify(s), s.town, uid).run();
+    const raw = JSON.stringify(s);
+    await env.DB.prepare(
+      `INSERT INTO life_towns (user_id, setting, town, state, updated_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+         ON CONFLICT(user_id) DO UPDATE SET setting = excluded.setting, town = excluded.town, state = excluded.state, updated_at = CURRENT_TIMESTAMP`
+    ).bind(uid, s.setting, s.town, raw).run();
+    await env.DB.prepare(
+      `INSERT INTO life_worlds (user_id, setting, town, state, updated_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+         ON CONFLICT(user_id, setting) DO UPDATE SET town = excluded.town, state = excluded.state, updated_at = CURRENT_TIMESTAMP`
+    ).bind(uid, s.setting, s.town, raw).run();
   }
 
-  // Lessons passed in DeenNest give strength back (up to LESSONS_MAX a day).
   async function lessons(env, uid, s, day, now) {
     try {
       await env.DB.prepare(
@@ -361,13 +388,11 @@ export function lifeRoutes({ json, readJson, currentUser }) {
     if (add > 0) {
       s.lessons.n += add;
       setStamina(s, stamina(s, now) + add * LESSON_STAMINA, now);
-      return [{ kind: "good", title: "Strength from learning", text: `You finished ${add === 1 ? "a lesson" : `${add} lessons`} in DeenNest today. You feel fresh again.`, quiet: false }];
+      return [{ kind: "good", title: "Refreshed by learning", text: `You completed ${add === 1 ? "a lesson" : `${add} lessons`} in DeenNest today and regained strength.`, quiet: false }];
     }
     return [];
   }
 
-  // Every game route: logged in, not in a real prayer time, game loaded and
-  // moved on to now. Free for everyone for now (owner, Dec 2026).
   function game(fn, { needGame = true, read = false } = {}) {
     return async (request, env) => {
       const user = await currentUser(request, env);
@@ -376,7 +401,7 @@ export function lifeRoutes({ json, readJson, currentUser }) {
       const lock = await lockState(env, user.id, now);
       if (lock.needCity || lock.locked) {
         if (read) return json({ ok: true, lock, game: null, now });
-        return json({ error: lock.needCity ? "Choose your city first." : `It's ${lock.label} time. The game opens again after the prayer.`, code: lock.needCity ? "city" : "prayer", lock }, 423);
+        return json({ error: lock.needCity ? "Choose your city first." : `It's ${lock.label} time. The game reopens after prayer.`, code: lock.needCity ? "city" : "prayer", lock }, 423);
       }
       const url = new URL(request.url);
       const body = request.method === "POST" ? (await readJson(request)) || {} : {};
@@ -392,54 +417,84 @@ export function lifeRoutes({ json, readJson, currentUser }) {
       }
       const out = await fn({ request, env, user, body, url, day, s, events, now });
       if (out instanceof Response) return out;
+      if (out.noGame) {
+        const worlds = await listWorlds(env, user.id);
+        return json({ ok: true, ...out.extra, events: [], lock, now, worlds, game: null });
+      }
       s = out.s ?? s;
       if (s) await save(env, user.id, s);
-      return json({ ok: true, ...out.extra, events, lock, now, game: s ? myView(s, user.id, now) : null });
+      const worlds = await listWorlds(env, user.id);
+      return json({ ok: true, ...out.extra, events, lock, now, worlds, game: s ? myView(s, user.id, now, worlds) : null });
     };
   }
-  const tired = (what) => json({ error: `You're too tired to ${what}. Rest a while (strength comes back by itself), or finish a lesson in DeenNest.`, code: "tired" }, 409);
-  const poor = (n) => json({ error: `You need ${n} kuruş for that.`, code: "coins" }, 400);
+  const tired = (what) => json({ error: `You're too tired to ${what}. Rest a little or complete a lesson in DeenNest.`, code: "tired" }, 409);
+  const poor = (n, setting) => json({ error: `You need ${n} ${themeOf(setting).money} for that.`, code: "coins" }, 400);
 
   return {
     ...cityRoutes({ json, readJson, currentUser }),
 
     "GET /api/life": game(async () => ({}), { needGame: false, read: true }),
 
+    // Start a new town in any open setting (also works when switching into a
+    // second setting for the first time, keeping your first town in life_worlds).
     "POST /api/life/start": game(async ({ env, user, body, day, s, now }) => {
-      if (s) return json({ error: "You already have a life going." }, 409);
       const setting = SETTINGS[body.setting]?.open ? body.setting : null;
       if (!setting) return json({ error: "That setting isn't open yet." }, 400);
+      const existing = await env.DB.prepare("SELECT state FROM life_worlds WHERE user_id = ? AND setting = ?").bind(user.id, setting).first();
+      if (existing) {
+        const loaded = JSON.parse(existing.state);
+        return { s: loaded };
+      }
+      if (s && s.setting === setting) return json({ error: "You already have a town in this setting." }, 409);
       const town = cleanName(body.town, 24);
       if (!okName(town, 2, 24)) return json({ error: "Give your town a name of 2 to 24 letters." }, 400);
       const look = body.look === "woman" ? "woman" : "man";
       const g = newGame(setting, town, firstName(user.name), look, day, now);
-      addLog(g, { kind: "start", title: "A new life begins", text: `${g.hero} starts out in ${town} with a one-room house, a small plot, 60 kuruş and two strong hands. Somewhere in the big house on the hill, old ${PEOPLE.muhtar.name} leads the town.` });
-      await env.DB.prepare("INSERT INTO life_towns (user_id, setting, town, state) VALUES (?, ?, ?, ?)").bind(user.id, setting, town, JSON.stringify(g)).run();
+      const P = peopleOf(setting);
+      const T = themeOf(setting);
+      addLog(g, {
+        kind: "start",
+        title: "A new life begins",
+        text: `${g.hero} begins in ${town} (${SETTINGS[setting].place}) with a one-room home, two crop beds and 70 ${T.money}. At the ${T.hallName}, old ${P.muhtar.name} leads the town.`,
+      });
       return { s: g };
     }, { needGame: false }),
 
-    // A day-job shift. Tired? You still help out and learn, but don't get paid.
+    // Switch to another open setting: loads your saved town there if one exists,
+    // or opens the Start screen for that setting while keeping your current town safe!
+    "POST /api/life/switch": game(async ({ env, user, body, s }) => {
+      const setting = SETTINGS[body.setting]?.open ? body.setting : null;
+      if (!setting) return json({ error: "That setting isn't open yet." }, 400);
+      if (s) await save(env, user.id, s);
+      const row = await env.DB.prepare("SELECT state FROM life_worlds WHERE user_id = ? AND setting = ?").bind(user.id, setting).first();
+      if (row) {
+        const next = JSON.parse(row.state);
+        next.setting = setting;
+        return { s: next };
+      }
+      return { noGame: true, extra: { wantSetting: setting } };
+    }, { needGame: false }),
+
     "POST /api/life/work": game(async ({ body, s, events, now }) => {
       const job = JOBS[body.job] ? body.job : null;
       if (!job) return json({ error: "Unknown job." }, 400);
       const J = JOBS[job];
-      if (J.needs && !s[J.needs]) return json({ error: "You need a horse for carting." }, 400);
-      const gap = J.game ? 30000 : 15000;
-      if (now - (s.lastShift || 0) < gap) return json({ error: "One shift at a time." }, 429);
+      const P = peopleOf(s.setting);
+      const T = themeOf(s.setting);
+      if (now - (s.lastShift || 0) < 22000) return json({ error: "One shift at a time." }, 429);
       s.lastShift = now;
       const st = stamina(s, now);
-      const score = J.game ? body.score : 12;
       const paid = st >= J.tire;
-      const pay = shiftPay(job, score, s.skills[J.skill] || 0, s.name);
+      const pay = shiftPay(job, body.score, s.skills[J.skill] || 0, s.name, !!s.horse);
       const xp = shiftSkill(pay.score);
       s.skills[J.skill] = (s.skills[J.skill] || 0) + xp;
-      addKnow(s, J.boss, 1);
+      addKnow(s, J.boss, 2);
       if (paid) {
         setStamina(s, st - J.tire, now);
         s.coins += pay.total;
-        events.push(addLog(s, { kind: "work", title: `A shift: ${J.label}`, text: `You worked hard and earned ${pay.total} kuruş.`, coins: pay.total, quiet: true }));
+        events.push(addLog(s, { kind: "work", title: `Shift: ${jobLabel(job, s.setting)}`, text: `You worked well and earned ${pay.total} ${T.money}.`, coins: pay.total, quiet: true }));
       } else {
-        events.push({ kind: "work", title: "Too tired to earn", text: `You were too tired for a paid shift, so you helped ${PEOPLE[J.boss].name} and watched how it's done. No pay, but your ${SKILLS[J.skill].label.toLowerCase()} got better.`, quiet: true });
+        events.push({ kind: "work", title: "Skill practice", text: `Too tired for paid wages, you helped ${P[J.boss].name} and sharpened your ${SKILLS[J.skill].label.toLowerCase()}.`, quiet: true });
       }
       return { extra: { pay: { ...pay, total: paid ? pay.total : 0, paid, xp, skill: J.skill } } };
     }),
@@ -450,13 +505,29 @@ export function lifeRoutes({ json, readJson, currentUser }) {
       if (!crop || !Number.isInteger(i) || i < 0 || i >= s.beds.length) return json({ error: "Pick a bed and a crop." }, 400);
       const st = bedState(s.beds[i], now).stage;
       if (st !== "empty" && st !== "spoiled") return json({ error: "Something is already growing there." }, 409);
-      if (s.coins < CROPS[crop].seed) return poor(CROPS[crop].seed);
+      if (s.coins < CROPS[crop].seed) return poor(CROPS[crop].seed, s.setting);
       if (stamina(s, now) < FARM_TIRE) return tired("dig");
       setStamina(s, stamina(s, now) - FARM_TIRE, now);
       s.coins -= CROPS[crop].seed;
-      s.beds[i] = { crop, at: now };
-      s.skills.farm += 3;
+      s.beds[i] = { crop, at: now, tendedAt: 0 };
+      s.skills.farm += 4;
       return {};
+    }),
+
+    // Water & weed a growing crop bed: shaves 35 minutes off remaining grow time!
+    "POST /api/life/tend": game(async ({ body, s, now }) => {
+      const i = Number(body.bed);
+      const b = s.beds[i];
+      if (!b?.crop) return json({ error: "Nothing growing in that bed." }, 400);
+      const st = bedState(b, now);
+      if (st.stage !== "sprout" && st.stage !== "growing") return json({ error: "This crop is already ripe!" }, 409);
+      if (b.tendedAt && now - b.tendedAt < TEND_COOLDOWN_MS) return json({ error: "Already watered recently — let the soil drink first." }, 409);
+      if (stamina(s, now) < TEND_TIRE) return tired("water the bed");
+      setStamina(s, stamina(s, now) - TEND_TIRE, now);
+      b.at -= TEND_BOOST_MS;
+      b.tendedAt = now;
+      s.skills.farm += 5;
+      return { extra: { tended: i } };
     }),
 
     "POST /api/life/harvest": game(async ({ body, s, events, now }) => {
@@ -469,9 +540,9 @@ export function lifeRoutes({ json, readJson, currentUser }) {
       const n = cropYield(b.crop, s.skills.farm, stage);
       if (stage !== "spoiled") setStamina(s, stamina(s, now) - FARM_TIRE, now);
       s.store[b.crop] = (s.store[b.crop] || 0) + n;
-      s.skills.farm += n ? 8 : 0;
-      const C = CROPS[b.crop];
-      events.push({ kind: "farm", quiet: true, title: "Harvest", text: n ? `${n} sacks of ${C.label.toLowerCase()} went into your storeroom.${stage === "late" ? " Some had spoiled: you came late." : ""}` : `The ${C.label.toLowerCase()} had rotted. You cleared the bed.` });
+      s.skills.farm += n ? 9 : 0;
+      const C = cropDef(b.crop, s.setting);
+      events.push({ kind: "farm", quiet: true, title: "Harvest", text: n ? `${n} sacks of ${C.label} went into your storeroom.` : `The ${C.label} spoiled; you cleared the bed.` });
       s.beds[i] = { crop: null };
       return { extra: { got: n } };
     }),
@@ -482,74 +553,102 @@ export function lifeRoutes({ json, readJson, currentUser }) {
       if (!crop) return json({ error: "Unknown crop." }, 400);
       if ((s.store[crop] || 0) < n) return json({ error: `You only have ${s.store[crop] || 0}.` }, 400);
       const each = Math.round(cropPrice(crop, s.day) * (1 + skillLevel(s.skills.trade) * 0.02));
+      const T = themeOf(s.setting);
+      const C = cropDef(crop, s.setting);
       s.store[crop] -= n;
       s.coins += each * n;
       s.skills.trade += n;
       addKnow(s, "grain", 1);
-      events.push({ kind: "trade", quiet: true, title: "Sold", text: `${n} ${CROPS[crop].label.toLowerCase()} for ${each * n} kuruş.`, coins: each * n });
+      events.push({ kind: "trade", quiet: true, title: "Sold", text: `${n} ${C.label} for ${each * n} ${T.money}.`, coins: each * n });
       return {};
     }),
 
-    // A chat. The first time you meet someone counts most.
+    // Fulfill a special daily town order (~1.42x pay + familiarity with buyer!)
+    "POST /api/life/order": game(async ({ body, s, events }) => {
+      const orders = dailyOrders(s.day, s.setting);
+      const ord = orders.find((o) => o.id === body.id);
+      if (!ord) return json({ error: "That order expired." }, 404);
+      s.ordersDone = s.ordersDone || [];
+      if (s.ordersDone.includes(ord.id)) return json({ error: "Order already delivered!" }, 409);
+      if ((s.store[ord.crop] || 0) < ord.qty) {
+        return json({ error: `You need ${ord.qty} sacks of ${ord.cropLabel} in your storeroom.` }, 400);
+      }
+      const P = peopleOf(s.setting);
+      const T = themeOf(s.setting);
+      s.store[ord.crop] -= ord.qty;
+      s.coins += ord.pay;
+      s.ordersDone.push(ord.id);
+      if (s.ordersDone.length > 20) s.ordersDone = s.ordersDone.slice(-20);
+      s.skills.trade += 5;
+      addKnow(s, ord.who, 6);
+      addKnow(s, "grain", 2);
+      s.name = clampN(s.name + 1, 0, 100);
+      events.push(addLog(s, { kind: "trade", quiet: true, title: "Town order delivered", text: `Delivered ${ord.qty} ${ord.cropLabel} for ${P[ord.who].name} (+${ord.pay} ${T.money}).`, coins: ord.pay }));
+      return { extra: { delivered: ord.id, pay: ord.pay } };
+    }),
+
     "POST /api/life/talk": game(async ({ body, s, now }) => {
-      const who = PEOPLE[body.who] ? body.who : null;
+      const who = PEOPLE_KEYS.includes(body.who) ? body.who : null;
       if (!who) return json({ error: "Who?" }, 400);
       if (who === "muhtar" && leaderPhase(s).phase !== "alive" && leaderPhase(s).phase !== "ill") return json({ error: "He has passed away." }, 409);
       const gday = gameClock(now).day;
       const p = s.people[who] || (s.people[who] = { k: 0, t: -1 });
       const first = !p.k;
-      if (p.t === gday) return { extra: { said: null, first: false } };
+      if (p.t === gday) return { extra: { first: false } };
       p.t = gday;
-      addKnow(s, who, first ? 5 : TALK_KNOW);
+      addKnow(s, who, first ? 6 : TALK_KNOW);
       return { extra: { first } };
     }),
 
-    // Join the jama'ah at one of the game's prayer times. No strength and no
-    // money for it: salah is worship, not a game. Afterwards you meet people.
+    // Masjid jama'ah on the game's own clock: never gives coins or energy, only meets neighbours.
     "POST /api/life/masjid": game(async ({ user, s, events, now }) => {
       const clock = gameClock(now);
       const pr = prayerNow(clock.min);
-      if (!pr) return json({ error: "There's no jama'ah right now. Come back at the next prayer time." }, 409);
+      if (!pr) return json({ error: "There's no jama'ah right now. Come back at the next town prayer time." }, 409);
       const key = `${clock.day}-${pr.id}`;
-      if (s.prayed.includes(key)) return json({ error: "You've prayed this one with the jama'ah already." }, 409);
+      if (s.prayed.includes(key)) return json({ error: "You already prayed this jama'ah." }, 409);
+      const P = peopleOf(s.setting);
       s.prayed.push(key);
       if (s.prayed.length > 30) s.prayed = s.prayed.slice(-30);
       if (s.masjid.day !== s.day) s.masjid = { day: s.day, n: 0 };
-      if (s.masjid.n >= MASJID_PER_DAY) return { extra: { met: [], text: `You prayed ${pr.label} with the jama'ah. The courtyard is quiet; everyone has gone home.` } };
+      if (s.masjid.n >= MASJID_PER_DAY) return { extra: { met: [], text: `You prayed ${pr.label} with the jama'ah. The courtyard is peaceful.` } };
       s.masjid.n += 1;
       const r = seeded(user.id * 17 + clock.day * 5 + hashStr(pr.id));
-      const pool = PEOPLE_KEYS.filter((k) => k !== "imam" && !(k === "muhtar" && leaderPhase(s).phase !== "alive")).sort((a, b) => know(s, a) - know(s, b) + (r() - 0.5) * 30);
+      const pool = PEOPLE_KEYS.filter((k) => k !== "imam" && !(k === "muhtar" && leaderPhase(s).phase !== "alive"))
+        .sort((a, b) => know(s, a) - know(s, b) + (r() - 0.5) * 30);
       const met = ["imam", ...pool.slice(0, 2)];
-      met.forEach((k, i) => addKnow(s, k, i === 0 ? 2 : MASJID_KNOW));
-      const names = met.slice(1).map((k) => PEOPLE[k].name);
-      events.push(addLog(s, { kind: "masjid", quiet: true, title: `${pr.label} with the jama'ah`, text: `After the prayer you sat with ${names.join(" and ")} in the courtyard.` }));
-      return { extra: { met: met.slice(1).map((k) => ({ who: k, name: PEOPLE[k].name, role: PEOPLE[k].role })), prayer: pr.label } };
+      met.forEach((k, i) => addKnow(s, k, i === 0 ? 3 : MASJID_KNOW));
+      const names = met.slice(1).map((k) => P[k].name);
+      events.push(addLog(s, { kind: "masjid", quiet: true, title: `${pr.label} with the jama'ah`, text: `After salah you spoke with ${names.join(" and ")} in the courtyard.` }));
+      return { extra: { met: met.slice(1).map((k) => ({ who: k, name: P[k].name, role: P[k].role })), prayer: pr.label } };
     }),
 
     "POST /api/life/promise": game(async ({ body, s, events, now }) => {
       const p = s.promise;
-      if (!p || p.id !== Number(body.id)) return json({ error: "That request is gone." }, 409);
-      const P = PEOPLE[p.who].name;
+      if (!p || p.id !== Number(body.id)) return json({ error: "That request has passed." }, 409);
+      const P = peopleOf(s.setting);
+      const pname = P[p.who].name;
       if (body.do === "decline" && p.status === "ask") {
         s.promise = null;
         s.promiseNext = now + PROMISE_GAP_MS;
-        return { extra: { said: `"No matter, thank you for telling me straight," says ${P}.` } };
+        return { extra: { said: `"No harm at all — thank you for telling me straight," says ${pname}.` } };
       }
       if (body.do === "accept" && p.status === "ask") {
         p.status = "open";
         p.due = now + PROMISE_DUE_MS;
-        return { extra: { said: `"Thank you! I'll be waiting," says ${P}.` } };
+        return { extra: { said: `"JazakAllahu khayran! I'll count on you," says ${pname}.` } };
       }
       if (body.do === "keep" && p.status === "open") {
         if (p.kind === "goods") {
-          if ((s.store[p.crop] || 0) < p.n) return json({ error: `You need ${p.n} sacks of ${CROPS[p.crop].label.toLowerCase()}. Grow them on your plot.` }, 400);
+          const clabel = cropDef(p.crop, s.setting).label;
+          if ((s.store[p.crop] || 0) < p.n) return json({ error: `You need ${p.n} sacks of ${clabel} in your storeroom.` }, 400);
           s.store[p.crop] -= p.n;
           s.coins += cropPrice(p.crop, s.day) * p.n;
         } else if (p.kind === "labour") {
-          if (stamina(s, now) < p.tire) return tired("help today");
+          if (stamina(s, now) < p.tire) return tired("help right now");
           setStamina(s, stamina(s, now) - p.tire, now);
         } else if (p.kind === "loan") {
-          if (s.coins < p.coins) return poor(p.coins);
+          if (s.coins < p.coins) return poor(p.coins, s.setting);
           s.coins -= p.coins;
           s.pending.push({ kind: "repay", due: daysBetween(s.startDay, s.day) + 3, who: p.who, coins: p.coins });
         }
@@ -558,10 +657,10 @@ export function lifeRoutes({ json, readJson, currentUser }) {
         addKnow(s, p.who, 12);
         s.promise = null;
         s.promiseNext = now + PROMISE_GAP_MS;
-        events.push(addLog(s, { kind: "good", title: "A promise kept", text: `You kept your word to ${P}. "May Allah reward you," ${P.split(" ")[0]} says. People notice these things.` }));
+        events.push(addLog(s, { kind: "good", title: "A promise kept", text: `You kept your word to ${pname}. Neighbours notice someone whose word holds.` }));
         return {};
       }
-      return json({ error: "That isn't possible now." }, 409);
+      return json({ error: "That isn't open right now." }, 409);
     }),
 
     "POST /api/life/choose": game(async ({ user, body, s, events }) => {
@@ -571,12 +670,13 @@ export function lifeRoutes({ json, readJson, currentUser }) {
       const o = c.options[oi];
       if (!o) return json({ error: "Pick one of the options." }, 400);
       const idx = daysBetween(s.startDay, s.day);
+      const camp = campaignFor(s.setting);
       s.choices.push({ id: c.id, o: oi, d: idx });
       s.choiceDay = s.day;
       s.coins = Math.max(0, s.coins + (o.coins || 0));
       apply(s, { name: o.name, know: o.know });
       if (o.lie) s.lies += o.lie;
-      if (c.id === CAMPAIGN.id) s.campaign = o.campaign ? "talk" : o.lie === 2 ? "bought" : "promised";
+      if (c.id === camp.id) s.campaign = o.campaign ? "talk" : o.lie === 2 ? "bought" : "promised";
       const r = seeded(user.id * 31 + hashStr(c.id));
       let hit = false;
       (o.later || []).forEach((item, i) => {
@@ -588,21 +688,21 @@ export function lifeRoutes({ json, readJson, currentUser }) {
       return {};
     }),
 
-    // Tawbah: go back, admit it and put it right. It costs money, people
-    // forgive a little, and harm that hasn't happened yet is stopped.
     "POST /api/life/fix": game(async ({ body, s, events }) => {
       const ch = s.choices.find((x) => x.id === body.id);
       if (!ch) return json({ error: "Not found." }, 404);
       const c = findChoice(ch.id);
       const o = c?.options[ch.o];
+      const T = themeOf(s.setting);
+      const camp = campaignFor(s.setting);
       if (ch.fixed) return json({ error: "You already made this right." }, 409);
       if (!o?.fix) return { extra: { clean: true, text: "There's nothing to make right here. Your heart can rest." } };
-      if (s.coins < o.fix.cost) return json({ error: `Making this right costs ${o.fix.cost} kuruş. Work a little first.` }, 400);
+      if (s.coins < o.fix.cost) return json({ error: `Making this right costs ${o.fix.cost} ${T.money}.` }, 400);
       s.coins -= o.fix.cost;
       ch.fixed = true;
       if (o.lie) s.lies = Math.max(0, s.lies - o.lie);
       s.name = clampN(s.name + 3, 0, 100);
-      if (c.id === CAMPAIGN.id) s.campaign = "fixed";
+      if (c.id === camp.id) s.campaign = "fixed";
       s.pending = s.pending.filter((p) => {
         if (p.c !== ch.id) return true;
         const item = c.options[p.o].later[p.i];
@@ -613,87 +713,101 @@ export function lifeRoutes({ json, readJson, currentUser }) {
     }),
 
     "POST /api/life/horse": game(async ({ env, user, body, s, events }) => {
-      if (s.horse) return json({ error: "You already have a horse." }, 409);
+      if (s.horse) return json({ error: "You already own a horse." }, 409);
       const name = cleanName(body.name, 16);
       if (!okName(name, 2, 16)) return json({ error: "Give your horse a name (letters only)." }, 400);
-      if (s.coins < HORSE_COST) return poor(HORSE_COST);
+      if (s.coins < HORSE_COST) return poor(HORSE_COST, s.setting);
+      const P = peopleOf(s.setting);
+      const T = themeOf(s.setting);
       s.coins -= HORSE_COST;
       s.horse = { name, day: s.day };
-      addKnow(s, "horse", 6);
-      events.push(addLog(s, { kind: "goal", title: "Your own horse!", text: `You bought ${name} from Kemal at the caravanserai. Now you can ride through town, and take carting work at the khan.`, coins: -HORSE_COST }));
+      addKnow(s, "horse", 8);
+      events.push(addLog(s, {
+        kind: "goal",
+        title: "Your own horse!",
+        text: `You bought ${name} from ${P.horse.name}! Ride swiftly across ${s.town}, and earn +45% higher wages driving your own ${T.cartName.toLowerCase()}.`,
+        coins: -HORSE_COST,
+      }));
       await goalXp(env, user, s, "horse", events);
       return {};
     }),
 
     "POST /api/life/house": game(async ({ env, user, s, events }) => {
-      const next = HOUSES[s.house + 1];
-      if (!next) return json({ error: "Your house is as big as it gets." }, 409);
-      if (s.coins < next.cost) return poor(next.cost);
+      const houses = housesOf(s.setting);
+      const next = houses[s.house + 1];
+      if (!next) return json({ error: "Your home is at its finest stage." }, 409);
+      if (s.coins < next.cost) return poor(next.cost, s.setting);
       s.coins -= next.cost;
       s.house += 1;
       while (s.beds.length < bedsFor(s.house)) s.beds.push({ crop: null });
-      events.push(addLog(s, { kind: "goal", title: "A bigger house", text: `The builders are done: your ${next.label.toLowerCase()} is ready, and your plot has a new bed.`, coins: -next.cost }));
+      events.push(addLog(s, { kind: "goal", title: "A bigger home!", text: `Masons finished your ${next.label.toLowerCase()}, and your plot gained a new crop bed!`, coins: -next.cost }));
       if (s.house === 2) await goalXp(env, user, s, "house", events);
       return {};
     }),
 
-    // Marriage: families meet families. The bride's mahr is hers to keep,
-    // the walima feeds the whole street.
     "POST /api/life/marry": game(async ({ env, user, body, s, events }) => {
       if (s.spouse) return json({ error: "You're already married." }, 409);
-      const fam = FAMILIES[body.family] ? body.family : null;
+      const fams = familiesOf(s.setting);
+      const fam = fams[body.family] ? body.family : null;
       if (!fam) return json({ error: "Which family?" }, 400);
-      const who = PEOPLE[fam].name;
-      if (know(s, fam) < MARRY_KNOW) return json({ error: `${who} doesn't know you well enough yet. Talk to him, meet him after prayers at the masjid, help when he asks.`, code: "know" }, 409);
-      if (s.name < MARRY_NAME) return json({ error: `${who} asked around town about you. "Give it time," he says kindly. "Let people come to know your character." (Your good name grows from honesty, kept promises and helping people.)`, code: "name" }, 409);
+      const P = peopleOf(s.setting);
+      const T = themeOf(s.setting);
+      const elder = P[fam].name;
+      if (know(s, fam) < MARRY_KNOW) return json({ error: `${elder} doesn't know you well enough yet (${know(s, fam)}/${MARRY_KNOW}). Chat with him, meet him at the masjid, or deliver town orders.`, code: "know" }, 409);
+      if (s.name < MARRY_NAME) return json({ error: `${elder} asked around ${s.town} about you. "Build a steadier good name first," he advises gently.`, code: "name" }, 409);
       const cost = s.look === "man" ? MAHR + WEDDING_FEAST : WEDDING_FEAST;
-      if (s.coins < cost) return poor(cost);
+      if (s.coins < cost) return poor(cost, s.setting);
       s.coins -= cost;
-      const partner = FAMILIES[fam][s.look];
+      const partner = fams[fam][s.look];
       const pname = partner.split(" ").pop();
       s.spouse = { name: pname, family: fam, day: s.day };
       addKnow(s, fam, 20);
-      s.name = clampN(s.name + 2, 0, 100);
-      events.push(addLog(s, { kind: "goal", title: "A wedding!", text: `${who}'s family said yes. You married ${pname}${s.look === "man" ? `, gave her the mahr of ${MAHR} kuruş,` : ""} and the whole street came to the walima. May Allah bless you both.`, coins: -cost }));
+      s.name = clampN(s.name + 3, 0, 100);
+      events.push(addLog(s, {
+        kind: "goal",
+        title: "Nikah & Walima!",
+        text: `${elder}'s family welcomed your proposal. You married ${pname}${s.look === "man" ? ` with a mahr of ${MAHR} ${T.money}` : ""}, and the lane gathered for the walima. BarakAllahu lakuma!`,
+        coins: -cost,
+      }));
       await goalXp(env, user, s, "marry", events);
       return {};
     }),
 
     "POST /api/life/stand": game(async ({ s, events }) => {
       const ph = leaderPhase(s).phase;
-      if (ph !== "campaign") return json({ error: ph === "alive" || ph === "ill" ? "The town has a muhtar." : "It's too late to stand this time." }, 409);
+      const T = themeOf(s.setting);
+      const P = peopleOf(s.setting);
+      if (ph !== "campaign") return json({ error: ph === "alive" || ph === "ill" ? `The town has a ${T.leaderTitle}.` : "Registration is closed for this vote." }, 409);
       if (s.registered) return { extra: {} };
       s.registered = true;
       s.campaign = null;
-      events.push(addLog(s, { kind: "news", title: "You are standing for muhtar", text: `Your name is written in the konak's book, next to Kadir Bey's. The town votes in ${s.voteIdx - daysBetween(s.startDay, s.day)} day(s).` }));
+      events.push(addLog(s, { kind: "news", title: `Standing for ${T.leaderTitle}`, text: `Your name is entered at the ${T.hallName} alongside ${P.rival.name}. Voting day is in ${s.voteIdx - daysBetween(s.startDay, s.day)} day(s).` }));
       return {};
     }),
 
     "POST /api/life/vote": game(async ({ env, user, s, events }) => {
       if (leaderPhase(s).phase !== "vote") return json({ error: "It isn't voting day yet." }, 409);
+      const T = themeOf(s.setting);
+      const P = peopleOf(s.setting);
       const d = daysBetween(s.startDay, s.day);
-      let res;
-      if (!s.registered) {
-        res = { mine: 0, theirs: 0, total: 0, won: false, voters: [], folk: 0, why: ["You didn't stand this time. Kadir Bey was chosen."], absent: true };
-      } else {
-        res = tally(s, user.id);
-      }
+      const res = !s.registered
+        ? { mine: 0, theirs: 0, total: 0, won: false, voters: [], folk: 0, why: [`You didn't stand this time. ${P.rival.name} became ${T.leaderTitle}.`], absent: true }
+        : tally(s, user.id);
       s.results.push({ try: s.tries + 1, d: d + 1, won: res.won, mine: res.mine, total: res.total });
       if (res.won) {
         s.act = 2;
-        events.push(addLog(s, { kind: "goal", title: `Muhtar of ${s.town}!`, text: `The town chose you, ${res.mine} votes of ${res.total}. Act 2, leading the town, is coming in the next update.` }));
+        events.push(addLog(s, { kind: "goal", title: `${T.leaderTitle} of ${s.town}!`, text: `The people chose you (${res.mine} of ${res.total} votes)! Act 2: Town Leader arrives in the next update.` }));
         await goalXp(env, user, s, "muhtar", events);
       } else {
         s.tries += 1;
         s.voteIdx = d + NEXT_YEAR_DAYS;
         s.registered = false;
         s.campaign = null;
-        events.push(addLog(s, { kind: "news", title: "Kadir Bey is muhtar, for now", text: `${res.absent ? "You didn't stand." : `You got ${res.mine} votes of ${res.total}.`} The town votes again next year, in ${NEXT_YEAR_DAYS} days. Keep building your good name.` }));
+        events.push(addLog(s, { kind: "news", title: `${P.rival.name} wins for this year`, text: `${res.absent ? "You didn't stand." : `You received ${res.mine} of ${res.total} votes.`} Another vote comes next year (${NEXT_YEAR_DAYS} days).` }));
       }
       return { extra: { result: res } };
     }),
 
-    // Strength back for a real lesson (counted when the game loads).
     "POST /api/life/earn": async (request, env) => {
       const user = await currentUser(request, env);
       if (!user) return json({ error: "Please log in." }, 401);
@@ -716,7 +830,6 @@ export function lifeRoutes({ json, readJson, currentUser }) {
       return json({ ok: true, added: !!r.meta?.changes });
     },
 
-    // Admins only, to test without waiting weeks: skip days, ripen the plot, rest.
     "POST /api/life/admin": game(async ({ user, body, s, events, now, day }) => {
       if (user.role !== "admin") return json({ error: "Admins only." }, 403);
       if (body.do === "skip") {
@@ -726,11 +839,13 @@ export function lifeRoutes({ json, readJson, currentUser }) {
         s.day = shiftDay(day, -1);
         s.choiceDay = null;
         events.push(...advance(s, day, user.id));
-        events.push({ kind: "news", title: "Admin", text: `Skipped ${n} day(s). It's now day ${daysBetween(s.startDay, s.day) + 1}.` });
+        events.push({ kind: "news", title: "Admin", text: `Skipped ${n} day(s). Now on day ${daysBetween(s.startDay, s.day) + 1}.` });
       } else if (body.do === "ripen") {
         s.beds.forEach((b) => { if (b.crop) b.at = now - CROPS[b.crop].hours * 3.6e6 - 1000; });
       } else if (body.do === "rest") {
         setStamina(s, STAMINA_MAX, now);
+      } else if (body.do === "coins") {
+        s.coins += 500;
       } else return json({ error: "Unknown." }, 400);
       return {};
     }),
@@ -738,8 +853,9 @@ export function lifeRoutes({ json, readJson, currentUser }) {
 }
 
 async function goalXp(env, user, s, key, events) {
-  if (s.xp.includes(key)) return;
-  s.xp.push(key);
+  const k = `${s.setting}:${key}`;
+  if (s.xp.includes(k) || s.xp.includes(key)) return;
+  s.xp.push(k);
   await env.DB.prepare("UPDATE users SET xp = xp + ? WHERE id = ?").bind(GOAL_XP, user.id).run();
   events.push({ kind: "xp", quiet: true, title: "XP", text: `+${GOAL_XP} XP`, xp: GOAL_XP });
 }
