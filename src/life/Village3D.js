@@ -1,10 +1,15 @@
-// /life in 3D: an Ottoman town around 1850, drawn with three.js in a simple
-// low-poly style. World.jsx runs the game (walking, people, popups); this
-// file only draws it.
+// /life in 3D: two genuinely distinct 1850s Muslim worlds drawn with three.js:
+// 1. Ottoman Anatolia: highland valley surrounded by blue mountains, stone &
+//    jutting timber-frame houses with red-tile roofs, lead-domed masjid with
+//    pencil minaret, covered stone bazaar, and cypress/poplar groves.
+// 2. 1850s Punjab (Old Lahore): flat fertile Five-Rivers plain (zero mountains!)
+//    entered through the monumental Lahori Darwaza gate, red-brick & white-marble
+//    Badshahi-style Jama Masjid with wudu hauz courtyard, giant Bohar (banyan)
+//    tree chabutra, flat-roofed jharokha havelis, Anarkali Bazaar festooned with
+//    marigolds & shamiana awnings, open-air bamboo Dhaba Tandoor with charpais,
+//    flowing brick-lined Nehr irrigation canal with arched bridge, humped zebu
+//    bullocks, mango orchards, date palms, sugarcane, and flying Lahori kites!
 //
-// Map units (a flat 2700 x 1750 map) become metres-ish with K:
-// map (x, y) -> 3D (x * K, height, y * K). Building heights use HK so they
-// stand a little taller than their footprint suggests.
 // People never get a face: only a soft light where it would be.
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -40,14 +45,13 @@ const box = (w, h, d, m, x, y, z, opt) => mesh(new THREE.BoxGeometry(w, h, d), m
 const cyl = (rt, rb, h, seg, m, x, y, z, opt) => mesh(new THREE.CylinderGeometry(rt, rb, h, seg), m, x, y, z, opt);
 const ball = (r, m, x, y, z, detail = 0, opt) => mesh(new THREE.IcosahedronGeometry(r, detail), m, x, y, z, opt);
 const dome = (r, m, x, y, z, seg = 12) => mesh(new THREE.SphereGeometry(r, seg, Math.max(4, seg / 2), 0, Math.PI * 2, 0, Math.PI / 2), m, x, y, z);
-// A hipped roof: a 4-sided pyramid stretched over a w x d rectangle.
+
 function hipRoof(w, d, h, m, x, y, z) {
   const r = mesh(new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1), m, x, y + h / 2, z);
   r.rotation.y = Math.PI / 4;
   r.scale.set(w, h, d);
   const g = new THREE.Group();
   g.add(r);
-  // scale happens in the rotated frame: undo by wrapping
   r.rotation.y = 0;
   r.geometry.rotateY(Math.PI / 4);
   return g;
@@ -76,8 +80,6 @@ function glow(size, x, y, z, o = 0.8) {
   return s;
 }
 
-// A word sign that always faces you (dark text on a cream card, so it reads
-// in light and dark mode alike).
 function label(text, { h = 0.42, bg = "#fff6e0", fg = "#4a2e12", border = "#b8913e", font = "800 64px Inter, system-ui, sans-serif" } = {}) {
   const c = document.createElement("canvas");
   const g = c.getContext("2d");
@@ -106,10 +108,9 @@ function label(text, { h = 0.42, bg = "#fff6e0", fg = "#4a2e12", border = "#b891
   return s;
 }
 
-// Keep a group's pieces from being merged (they move).
 const live = (o) => { o.userData.live = true; return o; };
 
-/* ---------- the pieces of an Ottoman town ---------- */
+/* ---------- Ottoman Anatolia architecture ---------- */
 const STONE = "#cfc2a6", STONE2 = "#b9aa8c", LIME = "#f1ead8", TIMBER = "#5a3a24", TILE = "#b5553a", TILE2 = "#9e4630", LEAD = "#8c96a0";
 
 function windowsRow(g, cx, fz, W, y, n, night, h = 0.32) {
@@ -127,8 +128,6 @@ function door(g, cx, fz, color = "#6a4228", dw = 0.42, dh = 0.66) {
   g.add(a);
 }
 
-// The classic town house: a stone ground floor, a whitewashed timber-framed
-// upper floor that juts out over the street, a red-tiled hipped roof.
 function townHouse(S, { floors = 2, h = 70, wall = LIME, stone = STONE, roof = TILE, timber = TIMBER, night, sign, wins = 2, chimney = false }) {
   const g = new THREE.Group();
   const W = S.w * K, D = S.d * K;
@@ -142,13 +141,11 @@ function townHouse(S, { floors = 2, h = 70, wall = LIME, stone = STONE, roof = T
     const H2 = H1 * 0.85, o = 0.14;
     g.add(box(W + o * 2, 0.08, D + o * 2, mat(timber), cx, H1 + 0.04, cz + 0.02));
     g.add(box(W + o * 2, H2, D + o, mat(wall), cx, H1 + 0.08 + H2 / 2, cz + o / 2));
-    // timber frame on the front
     const fzz = fz + o + 0.01;
     const n = Math.max(3, Math.round(W / 0.5));
     for (let i = 0; i <= n; i++) g.add(box(0.05, H2, 0.03, mat(timber), cx - W / 2 - o + (i * (W + o * 2)) / n, H1 + 0.08 + H2 / 2, fzz, { cast: false }));
     g.add(box(W + o * 2, 0.05, 0.03, mat(timber), cx, H1 + 0.08 + H2 - 0.03, fzz, { cast: false }));
     windowsRow(g, cx, fzz - 0.02, W, H1 + 0.08 + H2 * 0.5, wins + 1, night, 0.36);
-    // little brackets under the jutting floor
     for (const dx of [-W / 2 + 0.1, W / 2 - 0.1]) { const br = box(0.05, 0.22, 0.2, mat(timber), cx + dx, H1 - 0.1, fz + 0.06); br.rotation.x = -0.6; g.add(br); }
     top = H1 + 0.08 + H2;
     g.add(hipRoof(W + o * 2 + 0.3, D + o + 0.3, Math.min(1, W * 0.32), mat(roof), cx, top, cz + o / 2));
@@ -161,18 +158,14 @@ function townHouse(S, { floors = 2, h = 70, wall = LIME, stone = STONE, roof = T
   return g;
 }
 
-// Your own house by level: 1 one room, 2 a two-room stone house, 3 two
-// floors and a walled courtyard with a fountain.
 function myHouse(S, lvl, night) {
   if (lvl <= 1) {
     const g = townHouse({ ...S, w: S.w * 0.62 }, { floors: 1, h: 64, stone: "#c7b391", wins: 1, night, chimney: true });
-    // a woodpile and a bench
     g.add(box(0.5, 0.3, 0.3, mat("#8a5a32"), S.x * K + 1.0, 0.15, S.y * K - 0.2));
     return g;
   }
   if (lvl === 2) return townHouse(S, { floors: 1, h: 76, wins: 3, night, chimney: true });
   const g = townHouse(S, { floors: 2, h: 72, wins: 3, night, chimney: true });
-  // the courtyard in front, with a low wall and a little fountain
   const cx = S.x * K, fz = S.y * K, W = S.w * K;
   g.add(box(W + 0.4, 0.5, 0.12, mat(STONE2), cx - 0.6, 0.25, fz + 1.4));
   g.add(box(0.12, 0.5, 1.4, mat(STONE2), cx - W / 2 - 0.1, 0.25, fz + 0.7));
@@ -185,16 +178,12 @@ function masjid(S, night) {
   const g = new THREE.Group();
   const W = S.w * K, D = S.d * K, cx = S.x * K, fz = S.y * K, cz = fz - D / 2 - 0.4;
   const H = 1.9;
-  // prayer hall
   g.add(box(W * 0.78, H, D * 0.8, mat(STONE), cx, H / 2, cz - 0.2));
-  // drum and the big lead dome
   g.add(cyl(D * 0.3, D * 0.32, 0.4, 12, mat(STONE2), cx, H + 0.2, cz - 0.2));
   g.add(dome(D * 0.3, mat(LEAD), cx, H + 0.4, cz - 0.2, 14));
   g.add(cyl(0.03, 0.03, 0.45, 5, mat("#d8b860"), cx, H + 0.4 + D * 0.3 + 0.2, cz - 0.2));
   g.add(ball(0.07, mat("#d8b860"), cx, H + 0.4 + D * 0.3 + 0.46, cz - 0.2));
-  // half domes at the sides
   for (const dx of [-1, 1]) g.add(dome(D * 0.17, mat(LEAD), cx + dx * W * 0.25, H, cz - 0.2, 10));
-  // the portico: columns and five small domes along the front
   const pz = fz - 0.25;
   g.add(box(W * 0.78, 0.12, 0.7, mat(STONE2), cx, H * 0.72, pz));
   for (let i = 0; i < 6; i++) g.add(cyl(0.06, 0.07, H * 0.72, 6, mat("#e8e2d2"), cx - W * 0.36 + (i * W * 0.72) / 5, H * 0.36, pz + 0.28));
@@ -202,7 +191,6 @@ function masjid(S, night) {
   door(g, cx, cz - 0.2 + (D * 0.8) / 2, "#2f5a44", 0.5, 0.9);
   const wm = night ? glowMat("#ffd27a") : mat("#3e2c20");
   for (const dx of [-0.6, -0.3, 0.3, 0.6]) g.add(box(0.16, 0.4, 0.05, wm, cx + dx * W * 0.5, H * 0.8, cz - 0.2 + (D * 0.8) / 2 + 0.01, { cast: false }));
-  // the pencil minaret
   const mx = cx + W * 0.47, mz = cz - 0.1;
   g.add(box(0.5, 0.6, 0.5, mat(STONE2), mx, 0.3, mz));
   g.add(cyl(0.16, 0.19, 4.8, 10, mat("#ece4d2"), mx, 3.0, mz));
@@ -217,7 +205,6 @@ function masjid(S, night) {
 function konak(S, night) {
   const g = townHouse(S, { floors: 2, h: 86, wall: "#e9cf9a", stone: STONE, timber: "#6a3420", roof: TILE2, wins: 4, night, chimney: true });
   const cx = S.x * K, fz = S.y * K, W = S.w * K;
-  // garden wall and gate posts
   g.add(box(W + 1.4, 0.6, 0.14, mat(STONE2), cx, 0.3, fz + 1.5));
   for (const dx of [-0.5, 0.5]) g.add(box(0.22, 1, 0.22, mat(STONE), cx + dx, 0.5, fz + 1.5));
   const s = label("Konak", { h: 0.3 }); s.position.set(cx, 1.4, fz + 1.55); g.add(s);
@@ -233,7 +220,6 @@ function bazaar(S, night, goods = true) {
   for (let i = 0; i < n; i++) {
     const x = cx - W / 2 + ((i + 0.5) * W) / n;
     g.add(dome(Math.min(0.4, W / n / 2.3), mat(LEAD), x, H, cz, 8));
-    // shop opening, an awning and goods on a bench
     g.add(box(W / n - 0.16, 0.8, 0.05, mat("#3a281a"), x, 0.5, fz + 0.02, { cast: false }));
     const aw = box(W / n - 0.06, 0.04, 0.5, mat(["#b8463c", "#e0b050", "#3a6aa0", "#4a8a5a", "#c86a3a", "#8a4a8a"][i % 6]), x, 1.02, fz + 0.24);
     aw.rotation.x = 0.28;
@@ -258,20 +244,17 @@ function grainStall(x, y) {
   return g;
 }
 
-function bakery(S, night, punjab = false) {
-  const g = punjab
-    ? punjabHouse(S, { floors: 1, h: 74, brick: "#b85c42", wins: 1, night, sign: "Tandoor", jharokha: false })
-    : townHouse(S, { floors: 1, h: 74, stone: "#cdb592", wins: 1, night, sign: "Fırın" });
+function bakery(S, night) {
+  const g = townHouse(S, { floors: 1, h: 74, stone: "#cdb592", wins: 1, night, sign: "Fırın" });
   const cx = S.x * K, fz = S.y * K, W = S.w * K;
-  g.add(box(0.26, 0.9, 0.26, mat(punjab ? BRICK2 : STONE2), cx + W * 0.3, 1.9, fz - 0.4));
+  g.add(box(0.26, 0.9, 0.26, mat(STONE2), cx + W * 0.3, 1.9, fz - 0.4));
   const fire = live(ball(0.12, glowMat("#ff9a3a"), cx - W * 0.28, 0.34, fz + 0.08, 0, { cast: false }));
   fire.userData.fire = true;
-  if (punjab) g.add(cyl(0.28, 0.34, 0.46, 10, mat("#a85234"), cx - W * 0.28, 0.23, fz + 0.14));
-  else g.add(box(0.4, 0.4, 0.06, mat("#2a1408"), cx - W * 0.28, 0.3, fz + 0.03, { cast: false }));
+  g.add(box(0.4, 0.4, 0.06, mat("#2a1408"), cx - W * 0.28, 0.3, fz + 0.03, { cast: false }));
   g.add(fire);
   g.add(glow(1, cx - W * 0.28, 0.38, fz + 0.2, 0.5));
   g.add(box(0.8, 0.06, 0.3, mat("#8a5a32"), cx + 0.55, 0.7, fz + 0.2));
-  for (let i = 0; i < 4; i++) { const b = ball(0.08, mat("#d48e3c"), cx + 0.25 + i * 0.2, 0.78, fz + 0.2); b.scale.y = punjab ? 0.32 : 0.55; g.add(b); }
+  for (let i = 0; i < 4; i++) { const b = ball(0.08, mat("#d48e3c"), cx + 0.25 + i * 0.2, 0.78, fz + 0.2); b.scale.y = 0.55; g.add(b); }
   const smoke = live(new THREE.Group());
   smoke.userData.smoke = { x: cx + W * 0.3, y: 2.4, z: fz - 0.4 };
   for (let i = 0; i < 4; i++) smoke.add(ball(0.13, new THREE.MeshLambertMaterial({ color: "#ece4da", transparent: true, opacity: 0.5, flatShading: true }), 0, 0, 0, 0, { cast: false }));
@@ -295,7 +278,6 @@ function smithy(S, night) {
   return g;
 }
 
-// The caravanserai (khan) or Punjab Serai & Tonga Adda
 function khan(S, night, punjab = false) {
   const g = new THREE.Group();
   const W = S.w * K, D = S.d * K, cx = S.x * K, fz = S.y * K, cz = fz - D / 2;
@@ -312,12 +294,21 @@ function khan(S, night, punjab = false) {
   const a = mesh(new THREE.CylinderGeometry(0.4, 0.4, T + 0.24, 10, 1, false, Math.PI / 2, Math.PI), mat("#3a2a1c"), cx, 1.3, fz - T / 2, { cast: false });
   a.rotation.x = Math.PI / 2;
   g.add(a);
-  for (let i = 0; i < 7; i++) g.add(dome(0.26, mat(domeC), cx - W / 2 + 0.5 + (i * (W - 1)) / 6, H, fz - D + 0.4, 8));
-  for (const dx of [-1, 1]) for (let i = 1; i < 4; i++) g.add(dome(0.24, mat(domeC), cx + dx * (W / 2 - 0.4), H, fz - (i * D) / 4, 8));
+  if (punjab) {
+    // Mughal corner chhatri pavilions on the Serai instead of Ottoman lead dome rows
+    for (const [dx, dz] of [[-W / 2 + 0.35, fz - 0.35], [W / 2 - 0.35, fz - 0.35], [-W / 2 + 0.35, fz - D + 0.35], [W / 2 - 0.35, fz - D + 0.35]]) {
+      g.add(cyl(0.26, 0.28, 0.55, 8, mat(BRICK2), dx + cx, H + 0.27, dz));
+      g.add(dome(0.28, mat(MARBLE), dx + cx, H + 0.55, dz, 8));
+    }
+    g.add(tongaCart(S.x - 165, S.y + 62));
+    g.add(tongaCart(S.x + 165, S.y + 62));
+  } else {
+    for (let i = 0; i < 7; i++) g.add(dome(0.26, mat(domeC), cx - W / 2 + 0.5 + (i * (W - 1)) / 6, H, fz - D + 0.4, 8));
+    for (const dx of [-1, 1]) for (let i = 1; i < 4; i++) g.add(dome(0.24, mat(domeC), cx + dx * (W / 2 - 0.4), H, fz - (i * D) / 4, 8));
+  }
   g.add(cyl(0.35, 0.38, 0.35, 8, mat(trimC), cx, 0.18, cz));
   [[-1.2, -0.3], [1.1, -0.5], [1.4, -0.2]].forEach(([dx, dz]) => g.add(box(0.36, 0.32, 0.36, mat("#8a5a32"), cx + dx, 0.16, cz + dz)));
-  if (punjab) g.add(tongaCart(S.x - 190, S.y + 55));
-  const s = label(punjab ? "Serai & Tonga Adda" : "Caravanserai", { h: 0.34 }); s.position.set(cx, H + 0.95, fz + 0.1); g.add(s);
+  const s = label(punjab ? "GT Road Serai & Tonga Adda" : "Caravanserai", { h: 0.34 }); s.position.set(cx, H + 0.95, fz + 0.1); g.add(s);
   if (night) g.add(glow(2, cx, 1.2, fz + 0.4, 0.6));
   return g;
 }
@@ -335,13 +326,25 @@ function fountain(x, y) {
   return g;
 }
 
-function mektep(S, night, punjab = false) {
-  if (punjab) return punjabHouse(S, { floors: 1, h: 72, brick: "#b85c42", wins: 3, night, sign: "Maktab" });
+function mektep(S, night) {
   return townHouse(S, { floors: 1, h: 72, stone: "#d2c4a4", wins: 3, night, sign: "Mektep", roof: TILE });
 }
 
-/* ---------- 1850s Punjab / Old Lahore architecture ---------- */
-const BRICK = "#b4563e", BRICK2 = "#96422e", MARBLE = "#f6f1e6", TEAK = "#5c361e";
+/* ---------- 1850s Punjab / Old Lahore distinct architecture & landmarks ---------- */
+const BRICK = "#b4563e", BRICK2 = "#96422e", MARBLE = "#f6f1e6", TEAK = "#5c361e", THATCH = "#cfa252";
+
+function charpai(cx, cz, rot = 0, clothC = "#d8c090") {
+  const g = new THREE.Group();
+  g.position.set(cx, 0, cz);
+  g.rotation.y = rot;
+  g.add(box(0.82, 0.06, 0.48, mat(clothC), 0, 0.25, 0));
+  g.add(box(0.86, 0.07, 0.05, mat(TEAK), 0, 0.25, -0.24));
+  g.add(box(0.86, 0.07, 0.05, mat(TEAK), 0, 0.25, 0.24));
+  for (const [dx, dz] of [[-0.38, -0.22], [0.38, -0.22], [-0.38, 0.22], [0.38, 0.22]]) {
+    g.add(cyl(0.035, 0.03, 0.28, 5, mat(TEAK), dx, 0.14, dz));
+  }
+  return g;
+}
 
 function punjabHouse(S, { floors = 2, h = 70, brick = BRICK, upper = "#edd9b8", wins = 2, night, sign, jharokha = true }) {
   const g = new THREE.Group();
@@ -357,14 +360,13 @@ function punjabHouse(S, { floors = 2, h = 70, brick = BRICK, upper = "#edd9b8", 
     g.add(box(W, H2, D, mat(upper), cx, top + H2 / 2, cz));
     windowsRow(g, cx, fz, W, top + H2 * 0.52, wins + 1, night, 0.36);
     if (jharokha) {
-      // Carved wooden overhanging jharokha balcony in the middle
-      const jw = Math.min(0.85, W * 0.42);
-      g.add(box(jw, 0.56, 0.28, mat(TEAK), cx, top + H2 * 0.5, fz + 0.14));
-      g.add(dome(jw * 0.48, mat(TEAK), cx, top + H2 * 0.5 + 0.28, fz + 0.14, 8));
+      const jw = Math.min(0.88, W * 0.44);
+      g.add(box(jw, 0.58, 0.3, mat(TEAK), cx, top + H2 * 0.5, fz + 0.15));
+      g.add(dome(jw * 0.5, mat(TEAK), cx, top + H2 * 0.5 + 0.29, fz + 0.15, 8));
     }
     top += H2;
   }
-  // Flat Punjab roof with brick jaali parapet
+  // Flat Punjab terrace roof with terracotta brick jaali parapet
   g.add(box(W + 0.1, 0.1, D + 0.1, mat(BRICK2), cx, top + 0.05, cz));
   const n = Math.max(4, Math.floor(W / 0.32));
   for (let i = 0; i < n; i++) {
@@ -379,15 +381,19 @@ function punjabHouse(S, { floors = 2, h = 70, brick = BRICK, upper = "#edd9b8", 
 
 function myPunjabHouse(S, lvl, night) {
   if (lvl <= 1) {
-    const g = punjabHouse({ ...S, w: S.w * 0.65 }, { floors: 1, h: 64, brick: "#b86848", wins: 1, night, jharokha: false });
-    // Charpai cot and clay ghara water pot outside
-    const cx = S.x * K + 1.0, fz = S.y * K + 0.15;
-    g.add(box(0.75, 0.06, 0.44, mat("#d8c090"), cx, 0.24, fz));
-    for (const [dx, dz] of [[-0.34, -0.18], [0.34, -0.18], [-0.34, 0.18], [0.34, 0.18]]) g.add(box(0.06, 0.24, 0.06, mat(TEAK), cx + dx, 0.12, fz + dz));
-    g.add(ball(0.16, mat("#b85538"), S.x * K - 0.9, 0.16, fz, 1));
+    // Mud-plastered kacha-brick courtyard ghar with charpai, clay matkas & courtyard wall
+    const g = punjabHouse({ ...S, w: S.w * 0.65 }, { floors: 1, h: 64, brick: "#c47c54", wins: 1, night, jharokha: false });
+    const cx = S.x * K, fz = S.y * K;
+    g.add(charpai(cx + 1.05, fz + 0.22, 0.18, "#e2c892"));
+    g.add(ball(0.17, mat("#b85234"), cx - 0.95, 0.17, fz + 0.18, 1));
+    g.add(ball(0.13, mat("#c8603e"), cx - 0.7, 0.13, fz + 0.24, 1));
     return g;
   }
-  if (lvl === 2) return punjabHouse(S, { floors: 1, h: 78, wins: 3, night });
+  if (lvl === 2) {
+    const g = punjabHouse(S, { floors: 1, h: 78, wins: 3, night });
+    g.add(charpai(S.x * K + 1.1, S.y * K + 0.32, 0, "#d84838"));
+    return g;
+  }
   const g = punjabHouse(S, { floors: 2, h: 74, wins: 3, night, jharokha: true });
   const cx = S.x * K, fz = S.y * K, W = S.w * K;
   g.add(box(W + 0.4, 0.5, 0.12, mat(BRICK), cx - 0.6, 0.25, fz + 1.4));
@@ -396,79 +402,392 @@ function myPunjabHouse(S, lvl, night) {
   return g;
 }
 
-// Three-domed red-brick & white-marble Lahori Jama Masjid (inspired by Badshahi Masjid)
+// Badshahi-style Lahori Jama Masjid + Red-Sandstone Sehan Wudu Hauz
 function punjabMasjid(S, night) {
   const g = new THREE.Group();
   const W = S.w * K, D = S.d * K, cx = S.x * K, fz = S.y * K, cz = fz - D / 2 - 0.35;
-  const H = 1.95;
-  g.add(box(W * 0.84, H, D * 0.8, mat(BRICK), cx, H / 2, cz - 0.2));
-  // White marble pishtaq central arch frame
-  g.add(box(1.1, H + 0.35, 0.14, mat(MARBLE), cx, (H + 0.35) / 2, cz - 0.2 + (D * 0.8) / 2 + 0.03));
-  door(g, cx, cz - 0.2 + (D * 0.8) / 2 + 0.08, "#2a1a12", 0.62, 1.15);
-  // Three white marble onion domes with golden finials
-  [[-W * 0.24, 0.44], [0, 0.62], [W * 0.24, 0.44]].forEach(([dx, r]) => {
+  const H = 1.98;
+  g.add(box(W * 0.86, H, D * 0.8, mat(BRICK), cx, H / 2, cz - 0.2));
+  // Grand Mughal pishtaq central portal with white marble inlay border
+  g.add(box(1.22, H + 0.42, 0.16, mat(MARBLE), cx, (H + 0.42) / 2, cz - 0.2 + (D * 0.8) / 2 + 0.03));
+  g.add(box(0.96, H + 0.22, 0.18, mat(BRICK2), cx, (H + 0.22) / 2, cz - 0.2 + (D * 0.8) / 2 + 0.04));
+  door(g, cx, cz - 0.2 + (D * 0.8) / 2 + 0.09, "#2a1a12", 0.66, 1.18);
+  // Three bulbous white-marble Mughal domes with golden kalash finials
+  [[-W * 0.25, 0.46], [0, 0.66], [W * 0.25, 0.46]].forEach(([dx, r]) => {
     g.add(cyl(r * 0.82, r * 0.88, 0.28, 12, mat(MARBLE), cx + dx, H + 0.14, cz - 0.2));
     const dm = ball(r, mat(MARBLE), cx + dx, H + 0.28 + r * 0.72, cz - 0.2, 2);
-    dm.scale.y = 1.12;
+    dm.scale.y = 1.14;
     g.add(dm);
-    g.add(cyl(0.03, 0.03, 0.38, 5, mat("#e0b848"), cx + dx, H + 0.28 + r * 1.6, cz - 0.2));
-    g.add(ball(0.06, mat("#e0b848"), cx + dx, H + 0.28 + r * 1.8, cz - 0.2));
+    g.add(cyl(0.03, 0.03, 0.4, 5, mat("#e0b848"), cx + dx, H + 0.28 + r * 1.6, cz - 0.2));
+    g.add(ball(0.06, mat("#e0b848"), cx + dx, H + 0.28 + r * 1.82, cz - 0.2));
   });
-  // Four red-brick corner minarets with white marble chhatri domes
-  for (const dx of [-W * 0.44, W * 0.44]) {
+  // Four tall octagonal red-sandstone corner minarets crowned with white marble chhatris
+  for (const dx of [-W * 0.45, W * 0.45]) {
     for (const dz of [-D * 0.42, D * 0.36]) {
       const mx = cx + dx, mz = cz - 0.2 + dz;
-      g.add(cyl(0.16, 0.21, 3.8, 8, mat(BRICK), mx, 1.9, mz));
-      g.add(cyl(0.24, 0.22, 0.12, 8, mat(MARBLE), mx, 3.85, mz));
-      g.add(dome(0.18, mat(MARBLE), mx, 4.18, mz, 8));
-      for (const a of [0, 1.57, 3.14, 4.71]) g.add(cyl(0.02, 0.02, 0.28, 4, mat(MARBLE), mx + Math.cos(a) * 0.14, 4.04, mz + Math.sin(a) * 0.14));
+      g.add(cyl(0.17, 0.23, 4.1, 8, mat(BRICK), mx, 2.05, mz));
+      g.add(cyl(0.26, 0.23, 0.14, 8, mat(MARBLE), mx, 4.15, mz));
+      g.add(dome(0.2, mat(MARBLE), mx, 4.5, mz, 8));
+      for (const a of [0, 1.57, 3.14, 4.71]) g.add(cyl(0.02, 0.02, 0.3, 4, mat(MARBLE), mx + Math.cos(a) * 0.15, 4.35, mz + Math.sin(a) * 0.15));
     }
   }
-  if (night) g.add(glow(W * 1.3, cx, 1.2, fz + 0.2, 0.5));
+  const s = label("Jama Masjid", { h: 0.3 }); s.position.set(cx, H + 0.65, fz + 0.05); g.add(s);
+  if (night) g.add(glow(W * 1.35, cx, 1.2, fz + 0.2, 0.52));
+  return g;
+}
+
+// Octagonal white-marble ablution pool (hauz) in the Masjid Sehan
+function wuduHauz(x, y) {
+  const g = new THREE.Group();
+  const X = x * K, Z = y * K;
+  g.add(cyl(0.95, 1.02, 0.26, 8, mat(MARBLE), X, 0.13, Z));
+  g.add(cyl(0.8, 0.8, 0.04, 8, mat("#3896b8"), X, 0.26, Z, { cast: false }));
+  g.add(cyl(0.12, 0.16, 0.44, 8, mat(MARBLE), X, 0.28, Z));
+  g.add(ball(0.1, mat("#86d8f0"), X, 0.54, Z, 0, { cast: false }));
+  return g;
+}
+
+// Monumental Walled-City Gate: Lahori Darwaza straddling the western Grand Trunk Road!
+function lahoriGate(x, y, night) {
+  const g = new THREE.Group();
+  const X = x * K, Z = y * K;
+  // Twin octagonal Mughal red-brick bastions on north & south of the road (gap = 1.9m in 3D = 190 map units)
+  for (const dz of [-1.02, 1.02]) {
+    g.add(cyl(0.48, 0.56, 3.0, 8, mat(BRICK), X, 1.5, Z + dz));
+    g.add(cyl(0.54, 0.52, 0.16, 8, mat(MARBLE), X, 3.05, Z + dz));
+    // Rooftop chhatri kiosk on each bastion
+    for (const a of [0.4, 1.97, 3.54, 5.11]) {
+      g.add(cyl(0.03, 0.03, 0.45, 5, mat(MARBLE), X + Math.cos(a) * 0.28, 3.35, Z + dz + Math.sin(a) * 0.28));
+    }
+    g.add(dome(0.34, mat(MARBLE), X, 3.58, Z + dz, 8));
+    g.add(cyl(0.02, 0.02, 0.26, 5, mat("#e0b848"), X, 3.98, Z + dz));
+  }
+  // High overhead arched bridge connecting the two bastions (walkable clearance y = 0..2.15!)
+  g.add(box(0.72, 0.92, 1.6, mat(BRICK), X, 2.62, Z));
+  g.add(box(0.78, 0.14, 1.7, mat(MARBLE), X, 2.2, Z));
+  for (let i = -3; i <= 3; i++) {
+    g.add(box(0.14, 0.22, 0.14, mat(BRICK2), X + 0.32, 3.18, Z + i * 0.24));
+    g.add(box(0.14, 0.22, 0.14, mat(BRICK2), X - 0.32, 3.18, Z + i * 0.24));
+  }
+  // Flanking city wall segments running north and south from the gate
+  g.add(box(0.34, 2.1, 3.6, mat(BRICK2), X, 1.05, Z - 3.1));
+  g.add(box(0.34, 2.1, 2.2, mat(BRICK2), X, 1.05, Z + 2.45));
+  const s = label("Lahori Darwaza", { h: 0.34, bg: "#fff4dc", fg: "#6e2416", border: "#b4563e" });
+  s.position.set(X + 0.45, 3.45, Z);
+  g.add(s);
+  if (night) g.add(glow(2.6, X + 0.3, 2.1, Z, 0.7));
+  return g;
+}
+
+// Giant spreading Bohar (Banyan) Tree with hanging aerial roots & raised brick chabutra in the town center!
+function banyanChowk(x, y, night) {
+  const g = new THREE.Group();
+  const X = x * K, Z = y * K;
+  // Raised octagonal red-brick chabutra platform where elders sit
+  g.add(cyl(1.18, 1.28, 0.28, 8, mat(BRICK), X, 0.14, Z));
+  g.add(cyl(1.06, 1.06, 0.05, 8, mat(MARBLE), X, 0.29, Z));
+  // Massive gnarled multi-stem banyan trunk
+  g.add(cyl(0.36, 0.52, 1.75, 7, mat("#5e4028"), X, 1.05, Z));
+  for (const [dx, dz, tilt] of [[-0.38, 0.2, 0.35], [0.4, -0.18, -0.35], [0.1, 0.38, 0.28], [-0.2, -0.36, -0.3]]) {
+    const b = cyl(0.12, 0.18, 1.2, 6, mat("#68482e"), X + dx, 1.45, Z + dz);
+    b.rotation.z = tilt;
+    g.add(b);
+  }
+  // Hanging banyan aerial prop-roots reaching from high branches to the chabutra rim!
+  for (let i = 0; i < 7; i++) {
+    const a = (i * Math.PI * 2) / 7 + 0.3;
+    const rx = X + Math.cos(a) * 0.88, rz = Z + Math.sin(a) * 0.82;
+    g.add(cyl(0.04, 0.055, 1.65, 5, mat("#745236"), rx, 1.1, rz));
+  }
+  // Huge lush multi-lobed banyan canopy
+  const crown = live(new THREE.Group());
+  crown.position.set(X, 2.35, Z);
+  crown.userData.sway = x;
+  crown.add(ball(1.45, mat("#336e2e"), 0, 0.1, 0, 1));
+  crown.add(ball(1.05, mat("#3f7e36"), -0.95, -0.1, 0.35, 1));
+  crown.add(ball(1.05, mat("#3a7632"), 0.95, -0.08, -0.25, 1));
+  crown.add(ball(0.95, mat("#48883c"), 0.25, 0.22, 0.85, 1));
+  crown.add(ball(0.9, mat("#2e6429"), -0.3, 0.15, -0.85, 1));
+  g.add(crown);
+  // Two charpais & hanging brass lantern at Bohar Chowk
+  g.add(charpai(X - 1.45, Z + 0.45, 0.3, "#e4b248"));
+  g.add(charpai(X + 1.45, Z + 0.4, -0.25, "#c84434"));
+  const s = label("Bohar Chowk", { h: 0.3 }); s.position.set(X, 0.95, Z + 1.18); g.add(s);
+  if (night) {
+    g.add(box(0.18, 0.24, 0.18, glowMat("#ffd26a"), X + 0.85, 1.65, Z + 0.45, { cast: false }));
+    g.add(glow(2.6, X, 1.6, Z + 0.4, 0.75));
+  }
+  return g;
+}
+
+// Anarkali Bazaar: flat-roofed Lahori brick arcade (zero Ottoman lead domes!), jharokhas, shamiana awnings, phulkari cloth & marigold garlands
+function punjabBazaar(S, night) {
+  const g = new THREE.Group();
+  const W = S.w * K, D = S.d * K, cx = S.x * K, fz = S.y * K, cz = fz - D / 2;
+  const H1 = 1.25, H2 = 0.85;
+  g.add(box(W, H1, D, mat(BRICK), cx, H1 / 2, cz));
+  g.add(box(W * 0.96, H2, D * 0.88, mat("#eed8b4"), cx, H1 + H2 / 2, cz - 0.05));
+  g.add(box(W + 0.08, 0.12, D + 0.08, mat(BRICK2), cx, H1 + H2 + 0.06, cz));
+  const n = 5;
+  const awCols = ["#d63c32", "#1e7c54", "#e49c24", "#9e2e56", "#2b6ca3"];
+  for (let i = 0; i < n; i++) {
+    const x = cx - W / 2 + ((i + 0.5) * W) / n;
+    // Upstairs carved wooden jharokha or shuttered window
+    if (i % 2 === 1) {
+      g.add(box(0.46, 0.46, 0.22, mat(TEAK), x, H1 + H2 * 0.52, fz + 0.06));
+      g.add(dome(0.22, mat(TEAK), x, H1 + H2 * 0.52 + 0.23, fz + 0.06, 6));
+    } else {
+      const wm = night ? glowMat("#ffd06a") : mat(TEAK);
+      g.add(box(0.26, 0.36, 0.06, wm, x, H1 + H2 * 0.52, fz + 0.01, { cast: false }));
+    }
+    // Downstairs open dukan alcove, colourful shamiana awning, marigold toran, brass pots & phulkari rolls
+    g.add(box(W / n - 0.16, 0.86, 0.06, mat("#381e12"), x, 0.48, fz + 0.02, { cast: false }));
+    const aw = box(W / n - 0.04, 0.05, 0.58, mat(awCols[i % awCols.length]), x, 1.06, fz + 0.28);
+    aw.rotation.x = 0.26;
+    g.add(aw);
+    // Marigold garland spheres along awning edge
+    for (const gx of [-0.24, -0.08, 0.08, 0.24]) {
+      g.add(ball(0.055, mat(gx > 0 ? "#ffa418" : "#ffd428"), x + gx, 0.96, fz + 0.54, 0, { cast: false }));
+    }
+    // Wooden takht counter with colorful phulkari cloth bolts & brass degchis
+    g.add(box(W / n - 0.18, 0.28, 0.34, mat(TEAK), x, 0.14, fz + 0.32));
+    g.add(cyl(0.08, 0.08, 0.26, 6, mat(awCols[(i + 2) % awCols.length]), x - 0.16, 0.35, fz + 0.32));
+    g.add(ball(0.11, mat("#dfa836"), x + 0.14, 0.37, fz + 0.32, 1));
+  }
+  const s = label("Anarkali Bazaar", { h: 0.32 }); s.position.set(cx, H1 + H2 + 0.36, fz + 0.25); g.add(s);
+  if (night) g.add(glow(W * 1.15, cx, 1.0, fz + 0.55, 0.48));
+  return g;
+}
+
+// Open-Air Punjabi Dhaba Tandoor: raised brick chabutra, sloped bamboo chhappar roof, glowing sunken clay tandoor pit, brass degchis & charpais!
+function punjabTandoorDhaba(S, night) {
+  const g = new THREE.Group();
+  const W = S.w * K, D = S.d * K, cx = S.x * K, fz = S.y * K, cz = fz - D / 2;
+  // Raised red-brick chabutra terrace
+  g.add(box(W, 0.24, D, mat(BRICK), cx, 0.12, cz));
+  // Low mud-brick back wall with spice shelves
+  g.add(box(W * 0.92, 0.95, 0.16, mat("#c06c48"), cx, 0.24 + 0.47, fz - D + 0.12));
+  // 4 bamboo/teak corner pillars holding a sloped golden thatch chhappar roof
+  for (const [dx, dz] of [[-W * 0.44, -D * 0.85], [W * 0.44, -D * 0.85], [-W * 0.44, -0.08], [W * 0.44, -0.08]]) {
+    g.add(cyl(0.055, 0.065, 1.55, 6, mat(TEAK), cx + dx, 0.24 + 0.77, fz + dz));
+  }
+  const roof = box(W + 0.28, 0.12, D + 0.34, mat(THATCH), cx, 1.84, cz);
+  roof.rotation.x = 0.14;
+  g.add(roof);
+  // Bamboo rafters across the chhappar
+  for (let i = -2; i <= 2; i++) {
+    const b = box(0.05, 0.05, D + 0.38, mat("#9e7432"), cx + i * 0.45, 1.9, cz);
+    b.rotation.x = 0.14;
+    g.add(b);
+  }
+  // Sunken cylindrical mud-clay Tandoor oven glowing with live fire!
+  const tx = cx - W * 0.24, tz = fz - 0.32;
+  g.add(cyl(0.36, 0.42, 0.52, 12, mat("#b8643e"), tx, 0.46, tz));
+  g.add(cyl(0.26, 0.26, 0.06, 10, mat("#261008"), tx, 0.71, tz, { cast: false }));
+  const fire = live(ball(0.16, glowMat("#ff8c2a"), tx, 0.74, tz, 0, { cast: false }));
+  fire.userData.fire = true;
+  g.add(fire);
+  g.add(glow(1.25, tx, 0.85, tz + 0.1, night ? 0.85 : 0.55));
+  // Brass degchi cauldrons & stack of hot naans on a wooden takht
+  g.add(box(0.88, 0.34, 0.42, mat(TEAK), cx + 0.42, 0.41, fz - 0.36));
+  g.add(ball(0.16, mat("#e0aa38"), cx + 0.18, 0.7, fz - 0.36, 1));
+  for (let i = 0; i < 4; i++) {
+    const nb = ball(0.1, mat("#e6ac4c"), cx + 0.52 + (i % 2) * 0.16, 0.62 + Math.floor(i / 2) * 0.06, fz - 0.36);
+    nb.scale.y = 0.3;
+    g.add(nb);
+  }
+  // Rising tandoor smoke
+  const smoke = live(new THREE.Group());
+  smoke.userData.smoke = { x: tx, y: 1.98, z: tz };
+  for (let i = 0; i < 4; i++) smoke.add(ball(0.13, new THREE.MeshLambertMaterial({ color: "#ece4da", transparent: true, opacity: 0.48, flatShading: true }), 0, 0, 0, 0, { cast: false }));
+  g.add(smoke);
+  // Two roadside dhaba charpais out front
+  g.add(charpai(cx - 0.88, fz + 0.38, 0.08, "#e6cb96"));
+  g.add(charpai(cx + 0.88, fz + 0.38, -0.08, "#d44634"));
+  const s = label("Dhaba Tandoor", { h: 0.32 }); s.position.set(cx, 2.22, fz + 0.1); g.add(s);
+  return g;
+}
+
+// Cotton & Grain Mandi: fluffy white cotton bales, golden sarson sacks & tall hanging brass balance scale (tarazu)
+function punjabMandi(x, y) {
+  const g = new THREE.Group();
+  const X = x * K, Z = y * K;
+  g.add(box(1.75, 0.18, 1.15, mat(BRICK), X, 0.09, Z - 0.35));
+  for (const [dx, dz] of [[-0.76, 0.14], [0.76, 0.14], [-0.76, -0.82], [0.76, -0.82]]) {
+    g.add(cyl(0.045, 0.05, 1.48, 5, mat(TEAK), X + dx, 0.82, Z + dz));
+  }
+  g.add(box(1.82, 0.08, 1.22, mat(THATCH), X, 1.56, Z - 0.35));
+  // Fluffy white Kapas cotton bales tied with jute + golden sarson sacks
+  [[-0.45, -0.45, "#fcfaf2"], [-0.1, -0.5, "#ffffff"], [0.28, -0.42, "#e8be42"], [-0.28, -0.1, "#fcfaf2"], [0.12, -0.12, "#d8a84e"]].forEach(([dx, dz, col]) => {
+    const b = ball(0.22, mat(col), X + dx, 0.35, Z + dz, 1);
+    b.scale.set(1.15, 0.95, 0.95);
+    g.add(b);
+  });
+  // Tall brass Mandi balance beam scale (tarazu)
+  g.add(cyl(0.035, 0.045, 1.15, 5, mat(TEAK), X + 0.62, 0.72, Z + 0.08));
+  g.add(box(0.56, 0.04, 0.04, mat("#e2b03c"), X + 0.62, 1.26, Z + 0.08));
+  for (const sx of [-0.24, 0.24]) {
+    g.add(cyl(0.01, 0.01, 0.34, 4, mat("#c89830"), X + 0.62 + sx, 1.08, Z + 0.08));
+    g.add(cyl(0.11, 0.08, 0.04, 8, mat("#e2b03c"), X + 0.62 + sx, 0.9, Z + 0.08));
+  }
+  const s = label("Kapas & Grain Mandi", { h: 0.28 }); s.position.set(X, 1.88, Z + 0.12); g.add(s);
+  return g;
+}
+
+// Open-air bamboo & thatch Lohar Forge with clay furnace & wooden tonga wheels
+function punjabLohar(S, night) {
+  const g = new THREE.Group();
+  const W = S.w * K, D = S.d * K, cx = S.x * K, fz = S.y * K, cz = fz - D / 2;
+  for (const [dx, dz] of [[-W * 0.44, -D + 0.1], [W * 0.44, -D + 0.1], [-W * 0.44, -0.05], [W * 0.44, -0.05]]) {
+    g.add(cyl(0.05, 0.06, 1.5, 5, mat(TEAK), cx + dx, 0.75, fz + dz));
+  }
+  const roof = box(W + 0.25, 0.1, D + 0.25, mat(THATCH), cx, 1.52, cz);
+  roof.rotation.x = 0.12;
+  g.add(roof);
+  // Mud-clay bhatti hearth + glowing coals
+  g.add(cyl(0.38, 0.46, 0.48, 8, mat("#9e6242"), cx - 0.42, 0.24, fz - D + 0.45));
+  const fire = live(ball(0.15, glowMat("#ff7a24"), cx - 0.42, 0.55, fz - D + 0.45, 0, { cast: false }));
+  fire.userData.fire = true;
+  g.add(fire);
+  g.add(glow(1.2, cx - 0.42, 0.7, fz - D + 0.6, night ? 0.85 : 0.48));
+  // Iron anvil + spare spoked wooden tonga wheel leaning on post
+  g.add(box(0.36, 0.24, 0.18, mat("#36383e"), cx + 0.25, 0.42, fz - 0.45));
+  g.add(cyl(0.14, 0.17, 0.3, 6, mat(TEAK), cx + 0.25, 0.15, fz - 0.45));
+  const wh = mesh(new THREE.TorusGeometry(0.32, 0.04, 5, 10), mat("#8c2e20"), cx + W * 0.42, 0.34, fz - 0.2);
+  wh.rotation.y = 0.5;
+  g.add(wh);
+  return g;
+}
+
+// Pillared Brick Verandah Maktab with open arched colonnade & woven chatai mats
+function punjabMaktab(S, night) {
+  const g = new THREE.Group();
+  const W = S.w * K, D = S.d * K, cx = S.x * K, fz = S.y * K;
+  const H = 1.22;
+  g.add(box(W, 0.2, D + 0.35, mat(BRICK2), cx, 0.1, fz - D / 2 + 0.12));
+  // Inner classroom wall set back behind a deep shaded verandah
+  g.add(box(W * 0.94, H, D * 0.54, mat(BRICK), cx, 0.2 + H / 2, fz - D * 0.72));
+  windowsRow(g, cx, fz - D * 0.45, W * 0.86, 0.2 + H * 0.55, 3, night);
+  // 5 white-trimmed brick verandah pillars along the front + flat jaali roof
+  for (let i = 0; i < 5; i++) {
+    const px = cx - W * 0.42 + (i * W * 0.84) / 4;
+    g.add(box(0.13, H, 0.13, mat(MARBLE), px, 0.2 + H / 2, fz + 0.1));
+  }
+  g.add(box(W + 0.12, 0.14, D + 0.36, mat(BRICK), cx, 0.2 + H + 0.07, fz - D / 2 + 0.12));
+  // Woven golden reed mats (chatai) & small wooden Quran rehal stands on the verandah
+  for (const dx of [-0.62, 0, 0.62]) {
+    g.add(box(0.46, 0.02, 0.34, mat("#e2c278"), cx + dx, 0.21, fz - 0.16, { cast: false }));
+    g.add(box(0.14, 0.1, 0.1, mat(TEAK), cx + dx, 0.26, fz - 0.22));
+  }
+  const s = label("Verandah Maktab", { h: 0.3 }); s.position.set(cx, 0.2 + H + 0.38, fz + 0.22); g.add(s);
+  if (night) g.add(glow(W * 1.2, cx, 0.9, fz + 0.25, 0.45));
   return g;
 }
 
 function punjabHaveli(S, night) {
-  const g = punjabHouse(S, { floors: 2, h: 88, brick: BRICK, upper: "#f2dfbe", wins: 4, night, jharokha: true });
+  const g = punjabHouse(S, { floors: 2, h: 90, brick: BRICK, upper: "#f5e3c2", wins: 4, night, jharokha: true });
   const cx = S.x * K, fz = S.y * K, W = S.w * K;
-  g.add(box(W + 1.4, 0.62, 0.14, mat(BRICK2), cx, 0.31, fz + 1.5));
-  for (const dx of [-0.55, 0.55]) {
-    g.add(box(0.24, 1.1, 0.24, mat(BRICK), cx + dx, 0.55, fz + 1.5));
-    g.add(dome(0.16, mat(MARBLE), cx + dx, 1.1, fz + 1.5, 8));
+  // Walled Mughal Charbagh garden forecourt with chhatri corner turrets & central marble fountain!
+  g.add(box(W + 1.4, 0.55, 0.14, mat(BRICK2), cx, 0.27, fz + 1.55));
+  for (const dx of [-0.6, 0.6]) {
+    g.add(box(0.24, 1.15, 0.24, mat(BRICK), cx + dx, 0.57, fz + 1.55));
+    g.add(dome(0.18, mat(MARBLE), cx + dx, 1.15, fz + 1.55, 8));
   }
-  const s = label("Bari Haveli", { h: 0.3 }); s.position.set(cx, 1.45, fz + 1.55); g.add(s);
+  g.add(cyl(0.32, 0.36, 0.26, 8, mat(MARBLE), cx, 0.13, fz + 0.85));
+  g.add(cyl(0.24, 0.24, 0.03, 8, mat("#3c96b8"), cx, 0.27, fz + 0.85, { cast: false }));
+  const s = label("Bari Haveli & Bagh", { h: 0.32 }); s.position.set(cx, 1.52, fz + 1.6); g.add(s);
   return g;
 }
 
+// 3D South Asian Humped Zebu Bullock (Bail) with prominent shoulder hump, dewlap & curved horns!
+function zebuBullock(color = "#efe6d4", hornC = "#46382c") {
+  const g = new THREE.Group();
+  const c = mat(color), d = mat(hornC);
+  for (const [lx, lz] of [[-0.32, 0.13], [-0.32, -0.13], [0.32, 0.13], [0.32, -0.13]]) {
+    g.add(box(0.1, 0.56, 0.1, c, lx, 0.28, lz));
+    g.add(box(0.11, 0.07, 0.11, d, lx, 0.035, lz));
+  }
+  g.add(box(0.95, 0.44, 0.44, c, 0, 0.72, 0));
+  // Characteristic Punjabi Zebu hump (kohan) above the shoulders!
+  g.add(ball(0.21, c, 0.26, 1.02, 0, 1));
+  // Head & curved horns
+  g.add(box(0.32, 0.26, 0.26, c, 0.58, 0.82, 0));
+  for (const hz of [-0.13, 0.13]) {
+    const hn = cyl(0.02, 0.045, 0.3, 5, d, 0.58, 1.06, hz * 1.35);
+    hn.rotation.x = hz > 0 ? 0.38 : -0.38;
+    g.add(hn);
+  }
+  // Brass neck collar
+  g.add(box(0.08, 0.36, 0.34, mat("#d83c2e"), 0.42, 0.76, 0));
+  return g;
+}
+
+// Persian-Wheel Well (Khooh) with wooden harat wheel, clay water pots & patient Zebu Bullock!
 function punjabKhooh(x, y) {
   const g = new THREE.Group();
   const X = x * K, Z = y * K;
-  g.add(cyl(0.72, 0.78, 0.56, 12, mat(BRICK), X, 0.28, Z));
-  g.add(cyl(0.56, 0.56, 0.04, 12, mat("#3a7fa6"), X, 0.54, Z, { cast: false }));
-  for (const dx of [-0.66, 0.66]) g.add(box(0.1, 1.35, 0.1, mat(TEAK), X + dx, 0.9, Z));
-  g.add(box(1.5, 0.1, 0.1, mat(TEAK), X, 1.55, Z));
-  // Persian wheel (harat)
-  const wheel = mesh(new THREE.TorusGeometry(0.38, 0.04, 5, 12), mat(TEAK), X, 1.25, Z);
+  g.add(cyl(0.74, 0.8, 0.56, 12, mat(BRICK), X, 0.28, Z));
+  g.add(cyl(0.58, 0.58, 0.04, 12, mat("#3a8cb4"), X, 0.54, Z, { cast: false }));
+  for (const dx of [-0.68, 0.68]) g.add(box(0.1, 1.4, 0.1, mat(TEAK), X + dx, 0.92, Z));
+  g.add(box(1.54, 0.1, 0.1, mat(TEAK), X, 1.58, Z));
+  const wheel = mesh(new THREE.TorusGeometry(0.4, 0.045, 5, 12), mat(TEAK), X, 1.26, Z);
   g.add(wheel);
+  // Clay tind water pots around the wheel + brick water trough
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    g.add(ball(0.075, mat("#b85838"), X + Math.cos(a) * 0.4, 1.26 + Math.sin(a) * 0.4, Z + 0.06, 0));
+  }
+  g.add(box(0.95, 0.24, 0.36, mat(BRICK2), X - 0.95, 0.12, Z + 0.2));
+  g.add(box(0.82, 0.03, 0.24, mat("#4aa0c4"), X - 0.95, 0.25, Z + 0.2, { cast: false }));
+  // Humped Zebu Bullock standing beside the drive beam!
+  const ox = zebuBullock("#f2ead8");
+  ox.position.set(X + 1.18, 0, Z - 0.15);
+  ox.rotation.y = -0.6;
+  g.add(ox);
+  const s = label("Persian-Wheel Khooh", { h: 0.28 }); s.position.set(X, 1.88, Z + 0.1); g.add(s);
+  return g;
+}
+
+// 3D Brick-Lined Punjab Irrigation Canal (Nehr) + Arched Mughal Brick Footbridge + Warabandi Sluice Gate!
+function punjabCanal(canalX, bridgeY, fieldY) {
+  const g = new THREE.Group();
+  const X = canalX * K, BZ = bridgeY * K, FZ = fieldY * K;
+  // Raised brick embankments lining the canal north and south of the bridge
+  for (const dx of [-0.46, 0.46]) {
+    g.add(box(0.14, 0.22, 11.2, mat(BRICK), X + dx, 0.11, BZ - 6.2));
+    g.add(box(0.14, 0.22, 5.2, mat(BRICK), X + dx, 0.11, BZ + 3.2));
+  }
+  // Arched red-brick Mughal canal bridge at bridgeY (walkable across!)
+  g.add(box(1.36, 0.18, 1.15, mat("#c68666"), X, 0.12, BZ));
+  for (const dz of [-0.56, 0.56]) {
+    g.add(box(1.4, 0.48, 0.12, mat(BRICK), X, 0.34, BZ + dz));
+    g.add(box(1.44, 0.08, 0.16, mat(MARBLE), X, 0.6, BZ + dz));
+    for (const px of [-0.66, 0, 0.66]) g.add(box(0.16, 0.64, 0.16, mat(BRICK2), X + px, 0.38, BZ + dz));
+  }
+  // Wooden warabandi irrigation sluice gate feeding water into the player's sarson/cotton plot!
+  g.add(box(0.14, 0.85, 0.68, mat(TEAK), X - 0.48, 0.42, FZ));
+  const wh = mesh(new THREE.TorusGeometry(0.16, 0.03, 5, 10), mat("#d8a038"), X - 0.48, 0.92, FZ);
+  wh.rotation.y = Math.PI / 2;
+  g.add(wh);
+  const s = label("Lahore Nehr (Canal)", { h: 0.28, bg: "#e8f7fc", fg: "#1e526e", border: "#3a8cb0" });
+  s.position.set(X, 1.05, BZ - 0.65);
+  g.add(s);
   return g;
 }
 
 function tongaCart(x, y) {
   const g = new THREE.Group();
   const X = x * K, Z = y * K;
-  // Two large spoked wheels, seat box, canopy and shafts
   for (const dz of [-0.46, 0.46]) {
-    const w = mesh(new THREE.TorusGeometry(0.38, 0.045, 5, 12), mat(TEAK), X, 0.4, Z + dz);
+    const w = mesh(new THREE.TorusGeometry(0.38, 0.045, 5, 12), mat("#8c2a1e"), X, 0.4, Z + dz);
     g.add(w);
-    g.add(cyl(0.06, 0.06, 0.1, 6, mat("#c89a3c"), X, 0.4, Z + dz));
+    g.add(cyl(0.06, 0.06, 0.1, 6, mat("#e0aa38"), X, 0.4, Z + dz));
   }
-  g.add(box(0.95, 0.28, 0.82, mat("#9e3a26"), X, 0.55, Z));
-  g.add(box(0.88, 0.18, 0.76, mat("#e8b84a"), X, 0.74, Z));
-  // Canopy posts and curved chhatri shade
+  g.add(box(0.95, 0.28, 0.82, mat("#9e3422"), X, 0.55, Z));
+  g.add(box(0.88, 0.18, 0.76, mat("#efc048"), X, 0.74, Z));
   for (const [dx, dz] of [[-0.38, -0.34], [0.38, -0.34], [-0.38, 0.34], [0.38, 0.34]]) g.add(cyl(0.025, 0.025, 0.85, 5, mat(TEAK), X + dx, 1.15, Z + dz));
   g.add(box(1.05, 0.08, 0.9, mat("#f5ebd2"), X, 1.58, Z));
-  g.add(box(1.08, 0.06, 0.92, mat("#c84632"), X, 1.52, Z));
-  // Hitched horse in front (+x)
+  g.add(box(1.08, 0.06, 0.92, mat("#c83e2b"), X, 1.52, Z));
   for (const dz of [-0.26, 0.26]) g.add(box(0.9, 0.05, 0.05, mat(TEAK), X + 0.85, 0.58, Z + dz));
   const h = horse("#8a4e28");
   h.position.set(X + 1.35, 0, Z);
@@ -478,7 +797,7 @@ function tongaCart(x, y) {
   return g;
 }
 
-/* ---------- plants and small things ---------- */
+/* ---------- distinct Ottoman vs Punjab flora ---------- */
 function poplar(x, y, s = 1) {
   const g = new THREE.Group();
   g.add(cyl(0.05 * s, 0.07 * s, 0.6 * s, 5, mat("#7a5a3a"), x * K, 0.3 * s, y * K));
@@ -505,6 +824,68 @@ function plane(x, y, s = 1) {
   g.add(crown);
   return g;
 }
+
+// Punjabi Mango Tree (Aam da boota): lush dark-emerald dome dotted with golden-orange mangoes!
+function mangoTree(x, y, s = 1) {
+  const g = new THREE.Group();
+  g.add(cyl(0.13 * s, 0.2 * s, 1.25 * s, 6, mat("#5e3e24"), x * K, 0.62 * s, y * K));
+  const crown = live(new THREE.Group());
+  crown.position.set(x * K, 1.72 * s, y * K);
+  crown.userData.sway = x + y;
+  crown.add(ball(0.92 * s, mat("#2e6e2c"), 0, 0, 0, 1));
+  crown.add(ball(0.65 * s, mat("#3b7e34"), 0.48 * s, 0.12 * s, 0.2 * s, 1));
+  crown.add(ball(0.62 * s, mat("#357430"), -0.46 * s, 0.08 * s, -0.18 * s, 1));
+  // Golden ripe mangoes hanging around the canopy
+  for (let i = 0; i < 7; i++) {
+    const a = (i * Math.PI * 2) / 7;
+    const m = ball(0.085 * s, mat("#ffb01e"), Math.cos(a) * 0.76 * s, -0.16 * s + (i % 2) * 0.22 * s, Math.sin(a) * 0.72 * s, 0, { cast: false });
+    m.scale.y = 1.3;
+    crown.add(m);
+  }
+  g.add(crown);
+  return g;
+}
+
+// Punjabi Date / Khajoor Palm: tall gently-leaning trunk with 7 radiating palm fronds!
+function palmTree(x, y, s = 1) {
+  const g = new THREE.Group();
+  const X = x * K, Z = y * K;
+  for (let i = 0; i < 5; i++) {
+    g.add(cyl((0.13 - i * 0.012) * s, (0.15 - i * 0.012) * s, 0.56 * s, 6, mat(i % 2 ? "#7a5838" : "#6a4a2e"), X + i * 0.03 * s, (0.28 + i * 0.52) * s, Z));
+  }
+  const top = live(new THREE.Group());
+  top.position.set(X + 0.14 * s, 2.68 * s, Z);
+  top.userData.sway = x;
+  for (let i = 0; i < 7; i++) {
+    const f = new THREE.Group();
+    f.rotation.y = (i * Math.PI * 2) / 7;
+    const leaf = box(0.95 * s, 0.04 * s, 0.22 * s, mat(i % 2 ? "#4a8e38" : "#3d7c2e"), 0.46 * s, -0.06 * s, 0);
+    leaf.rotation.z = -0.34;
+    f.add(leaf);
+    top.add(f);
+  }
+  // Golden date clusters beneath fronds
+  top.add(ball(0.11 * s, mat("#dfa028"), 0.12 * s, -0.16 * s, 0.1 * s, 0, { cast: false }));
+  top.add(ball(0.11 * s, mat("#dfa028"), -0.12 * s, -0.16 * s, -0.1 * s, 0, { cast: false }));
+  g.add(top);
+  return g;
+}
+
+// Punjabi Sugarcane Clump (Ganna): tall swaying green stalks with leafy tops beside the canal
+function sugarcaneClump(x, y, s = 1) {
+  const g = live(new THREE.Group());
+  g.position.set(x * K, 0, y * K);
+  g.userData.sway = y;
+  const offsets = [[-0.22, -0.16], [0, -0.2], [0.22, -0.12], [-0.15, 0.12], [0.14, 0.16], [0, 0]];
+  offsets.forEach(([dx, dz], i) => {
+    const h = (1.15 + (i % 3) * 0.18) * s;
+    g.add(cyl(0.03, 0.038, h, 5, mat(i % 2 ? "#6aa842" : "#7cb84c"), dx * s, h / 2, dz * s));
+    const leaf = mesh(new THREE.ConeGeometry(0.16 * s, 0.42 * s, 4), mat("#4d8c34"), dx * s, h + 0.14 * s, dz * s);
+    g.add(leaf);
+  });
+  return g;
+}
+
 function bush(x, y, s = 1, c = "#6a9a4a") {
   const g = new THREE.Group();
   const X = x * K, Z = y * K;
@@ -512,26 +893,27 @@ function bush(x, y, s = 1, c = "#6a9a4a") {
   g.add(ball(0.28 * s, mat(c), X + 0.12 * s, 0.22 * s, Z - 0.05));
   return g;
 }
-function lamp(x, y, night) {
+function lamp(x, y, night, punjab = false) {
   const g = new THREE.Group();
   const X = x * K, Z = y * K;
-  g.add(cyl(0.04, 0.06, 1.8, 5, mat("#3a3a3a"), X, 0.9, Z));
+  g.add(cyl(0.04, 0.06, 1.8, 5, mat(punjab ? "#6a3a22" : "#3a3a3a"), X, 0.9, Z));
   g.add(box(0.22, 0.28, 0.22, night ? glowMat("#ffd27a") : mat("#d8c070"), X, 1.95, Z));
-  g.add(mesh(new THREE.ConeGeometry(0.19, 0.2, 6), mat("#3a3a3a"), X, 2.18, Z));
+  if (punjab) g.add(dome(0.16, mat("#b4563e"), X, 2.1, Z, 6));
+  else g.add(mesh(new THREE.ConeGeometry(0.19, 0.2, 6), mat("#3a3a3a"), X, 2.18, Z));
   if (night) g.add(glow(2.4, X, 1.9, Z, 0.9));
   return g;
 }
 
-// One bed of your plot, by how far the crop has grown (Ottoman vs Punjab crops).
+/* ---------- crop beds ---------- */
 const CROP_COLOR = {
   wheat:    { green: "#7aa84a", ripe: "#e0b84a" },
   chickpea: { green: "#6a9a4a", ripe: "#c8b070" },
   onion:    { green: "#5a9a4a", ripe: "#9a6aa0" },
 };
 const PUNJAB_CROP_COLOR = {
-  wheat:    { green: "#7aa84a", ripe: "#e6be44" }, // Kanak wheat
-  chickpea: { green: "#4e8e46", ripe: "#f7f5ee" }, // Fluffy white Kapas cotton bolls!
-  onion:    { green: "#68a644", ripe: "#f2c818" }, // Golden yellow Sarson mustard blooms!
+  wheat:    { green: "#7aa84a", ripe: "#e6be44" },
+  chickpea: { green: "#4e8e46", ripe: "#f7f5ee" },
+  onion:    { green: "#68a644", ripe: "#f2c818" },
 };
 function bed(B, i, n, crop, stage, punjab = false) {
   const g = new THREE.Group();
@@ -633,7 +1015,6 @@ function person(look, ghost) {
   else if (look.hat === "pagri") {
     const hc = look.hatC || "#e8a838";
     const t = ball(0.19, M(hc), 0, 1.11, 0, 1); t.scale.y = 0.68; body.add(t);
-    // Punjabi pagri turra (fan crest) on top
     body.add(mesh(new THREE.ConeGeometry(0.08, 0.18, 5), M(hc), 0, 1.27, 0.05));
   }
   else if (look.hat === "turban") { const t = ball(0.17, M("#f4efe4"), 0, 1.1, 0, 1); t.scale.y = 0.6; body.add(t); }
@@ -703,7 +1084,7 @@ function horse(color = "#7a4a2a") {
   return wrap;
 }
 
-/* ---------- the ground, painted once on a canvas ---------- */
+/* ---------- the ground, painted for each world's exact geography ---------- */
 const G0 = { x: -900, y: -700, w: 4500, h: 3300, s: 0.36 };
 function groundTexture(L, punjab = false) {
   const c = document.createElement("canvas");
@@ -712,20 +1093,35 @@ function groundTexture(L, punjab = false) {
   const g = c.getContext("2d");
   g.scale(G0.s, G0.s);
   g.translate(-G0.x, -G0.y);
-  g.fillStyle = punjab ? "#8aa654" : "#a9a56a";
+  g.fillStyle = punjab ? "#7fa44c" : "#a9a56a";
   g.fillRect(G0.x, G0.y, G0.w, G0.h);
   let seed = 9;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   for (let i = 0; i < 80; i++) {
-    g.fillStyle = rnd() < 0.5 ? "rgba(104,148,68,.45)" : (punjab ? "rgba(182,196,92,.45)" : "rgba(196,178,118,.45)");
+    g.fillStyle = rnd() < 0.5 ? "rgba(96,144,62,.45)" : (punjab ? "rgba(186,202,86,.45)" : "rgba(196,178,118,.45)");
     g.beginPath();
     g.ellipse(G0.x + rnd() * G0.w, G0.y + rnd() * G0.h, 120 + rnd() * 260, 60 + rnd() * 120, rnd() * 3, 0, Math.PI * 2);
     g.fill();
   }
-  // surrounding fields: yellow sarson mustard & white-bolled cotton in Punjab, wheat in Anatolia
+  // Surrounding outer farmland
   const fields = punjab
-    ? [[-600, 200, 520, 380, "#ebc82c", false], [-600, 700, 520, 420, "#5c9648", true], [2950, 200, 600, 420, "#ebc82c", false], [2950, 760, 600, 380, "#d9b854", false], [200, 1820, 900, 380, "#ebc82c", false], [1500, 1850, 900, 360, "#5c9648", true]]
-    : [[-600, 200, 520, 380, "#d9bb62", false], [-600, 700, 520, 420, "#a8b45a", false], [2950, 200, 600, 420, "#d9bb62", false], [2950, 760, 600, 380, "#c9a85a", false], [200, 1820, 900, 380, "#d9bb62", false], [1500, 1850, 900, 360, "#a8b45a", false]];
+    ? [
+        [-720, 120, 740, 480, "#efc928", false],
+        [-720, 920, 740, 560, "#569444", true],
+        [2620, 140, 880, 520, "#efc928", false],
+        [2620, 740, 880, 460, "#569444", true],
+        [2620, 1340, 880, 480, "#efc928", false],
+        [200, 1780, 1100, 420, "#efc928", false],
+        [1520, 1800, 1100, 400, "#569444", true],
+      ]
+    : [
+        [-600, 200, 520, 380, "#d9bb62", false],
+        [-600, 700, 520, 420, "#a8b45a", false],
+        [2950, 200, 600, 420, "#d9bb62", false],
+        [2950, 760, 600, 380, "#c9a85a", false],
+        [200, 1820, 900, 380, "#d9bb62", false],
+        [1500, 1850, 900, 360, "#a8b45a", false],
+      ];
   for (const [x, y, w, h, col, cotton] of fields) {
     g.fillStyle = col;
     g.fillRect(x, y, w, h);
@@ -743,39 +1139,94 @@ function groundTexture(L, punjab = false) {
     g.fillStyle = rnd() < 0.5 ? "#7a8a48" : "#c4bc84";
     g.fillRect(G0.x + rnd() * G0.w, G0.y + rnd() * G0.h, 5, 5);
   }
-  // the square in front of the masjid
+
+  // Masjid courtyard / town square
   const Q = L.square;
-  g.fillStyle = punjab ? "#c98366" : "#c9bc9a";
-  g.beginPath(); g.roundRect(Q.x - 330, Q.y - 200, 660, 360, 40); g.fill();
-  g.strokeStyle = punjab ? "rgba(245,238,225,.38)" : "rgba(140,120,90,.4)"; g.lineWidth = 3;
-  for (let x = Q.x - 320; x < Q.x + 330; x += 44) { g.beginPath(); g.moveTo(x, Q.y - 195); g.lineTo(x, Q.y + 155); g.stroke(); }
-  // cobbled / brick lanes
+  g.fillStyle = punjab ? "#bc5e44" : "#c9bc9a";
+  g.beginPath(); g.roundRect(Q.x - 280, Q.y - 190, 560, 340, 32); g.fill();
+  g.strokeStyle = punjab ? "rgba(248,242,228,.48)" : "rgba(140,120,90,.4)";
+  g.lineWidth = 3;
+  for (let x = Q.x - 260; x < Q.x + 270; x += 44) { g.beginPath(); g.moveTo(x, Q.y - 185); g.lineTo(x, Q.y + 145); g.stroke(); }
+  if (punjab) {
+    for (let y = Q.y - 170; y < Q.y + 145; y += 44) { g.beginPath(); g.moveTo(Q.x - 275, y); g.lineTo(Q.x + 275, y); g.stroke(); }
+  }
+
+  // Punjab-only Mughal Charbagh 4-parterre garden at Bari Haveli + circular brick Bohar Chowk!
+  if (punjab && L.landmarks) {
+    // Bohar Chowk brick circle
+    const B = L.landmarks.banyan;
+    if (B) {
+      g.fillStyle = "#c27858";
+      g.beginPath(); g.arc(B.x, B.y + 20, 200, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = "#8e422c"; g.lineWidth = 6; g.stroke();
+    }
+    // Bari Haveli 4-quadrant Mughal Charbagh garden
+    g.fillStyle = "#c47c5c";
+    g.beginPath(); g.roundRect(2045, 825, 330, 165, 16); g.fill();
+    g.fillStyle = "#3f8c3c";
+    for (const [gx, gy] of [[2062, 840], [2222, 840], [2062, 915], [2222, 915]]) {
+      g.fillRect(gx, gy, 136, 60);
+    }
+    g.strokeStyle = "#52a8c8"; g.lineWidth = 10;
+    g.beginPath(); g.moveTo(2210, 835); g.lineTo(2210, 982); g.moveTo(2055, 908); g.lineTo(2365, 908); g.stroke();
+  }
+
+  // Cobbled roads (Ottoman) vs Lahori brick-on-edge kharanja streets (Punjab)
   const road = (d, w) => {
     const p = new Path2D(d);
     g.lineCap = "round";
     g.lineJoin = "round";
-    g.strokeStyle = punjab ? "#8e543e" : "#8f8462"; g.lineWidth = w + 16; g.stroke(p);
-    g.strokeStyle = punjab ? "#c68b6c" : "#c2b593"; g.lineWidth = w; g.stroke(p);
+    g.strokeStyle = punjab ? "#884630" : "#8f8462"; g.lineWidth = w + 16; g.stroke(p);
+    g.strokeStyle = punjab ? "#c67e5e" : "#c2b593"; g.lineWidth = w; g.stroke(p);
     g.setLineDash([6, 22]);
     g.strokeStyle = "rgba(110,74,56,.45)"; g.lineWidth = w * 0.7; g.stroke(p);
     g.setLineDash([]);
   };
   L.roads.forEach(([d, w]) => road(d, w));
+
+  // Crop plot soil
   const F = L.field;
   g.fillStyle = "#6e5236";
   g.beginPath(); g.roundRect(F.x0 - 14, F.y0 - 14, F.x1 - F.x0 + 28, F.y1 - F.y0 + 28, 20); g.fill();
-  // Ravi canal / stream along the bottom
-  g.strokeStyle = "#4c86a8"; g.lineWidth = 74; g.lineCap = "round";
-  g.beginPath(); g.moveTo(-900, 1680); g.bezierCurveTo(600, 1600, 1600, 1760, 3600, 1660); g.stroke();
-  g.strokeStyle = "#8ab8d0"; g.lineWidth = 32;
-  g.beginPath(); g.moveTo(-900, 1676); g.bezierCurveTo(600, 1596, 1600, 1756, 3600, 1656); g.stroke();
+
+  if (punjab && L.landmarks?.canalX) {
+    // Straight brick-lined Punjab Irrigation Canal (Nehr) on the east + side khal channel feeding the plot!
+    const cx = L.landmarks.canalX;
+    const fy = (F.y0 + F.y1) / 2;
+    // Side irrigation watercourse (khal) from canal into your plot
+    g.strokeStyle = "#8e442e"; g.lineWidth = 26;
+    g.beginPath(); g.moveTo(cx, fy); g.lineTo(F.x1 + 8, fy); g.stroke();
+    g.strokeStyle = "#489ec2"; g.lineWidth = 14;
+    g.beginPath(); g.moveTo(cx, fy); g.lineTo(F.x1 + 8, fy); g.stroke();
+    // Main Lahore Nehr canal
+    g.fillStyle = "#8e442e";
+    g.fillRect(cx - 52, -700, 104, 3300);
+    g.fillStyle = "#368cb2";
+    g.fillRect(cx - 38, -700, 76, 3300);
+    g.strokeStyle = "rgba(170,228,248,.65)";
+    g.lineWidth = 5;
+    g.setLineDash([42, 34]);
+    for (const dx of [-16, 14]) {
+      g.beginPath(); g.moveTo(cx + dx, -680); g.lineTo(cx + dx, 2550); g.stroke();
+    }
+    g.setLineDash([]);
+    // Ravi River tributary glistening far to the south
+    g.strokeStyle = "#3b82a6"; g.lineWidth = 96;
+    g.beginPath(); g.moveTo(-900, 1710); g.bezierCurveTo(600, 1650, 1600, 1770, 3600, 1690); g.stroke();
+  } else {
+    g.strokeStyle = "#4c86a8"; g.lineWidth = 74; g.lineCap = "round";
+    g.beginPath(); g.moveTo(-900, 1680); g.bezierCurveTo(600, 1600, 1600, 1760, 3600, 1660); g.stroke();
+    g.strokeStyle = "#8ab8d0"; g.lineWidth = 32;
+    g.beginPath(); g.moveTo(-900, 1676); g.bezierCurveTo(600, 1596, 1600, 1756, 3600, 1656); g.stroke();
+  }
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
 }
 
-/* ---------- merge the still pieces, to keep phones fast ---------- */
+/* ---------- merge still pieces to keep phones at 60fps ---------- */
 function bake(group) {
   group.updateMatrixWorld(true);
   const byMat = new Map();
@@ -815,8 +1266,8 @@ function disposeTree(o) {
   });
 }
 
-/* ---------- the whole thing ---------- */
-export function createVillage(el, L) {
+/* ---------- the whole 3D world ---------- */
+export function createVillage(el, initialMap) {
   const renderer = new THREE.WebGLRenderer({ antialias: (window.devicePixelRatio || 1) < 2, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
   renderer.shadowMap.enabled = true;
@@ -839,12 +1290,14 @@ export function createVillage(el, L) {
   const lantern = new THREE.PointLight("#ffcf80", 0, 7, 1.6);
   scene.add(lantern);
 
-  let groundSetting = "ottoman";
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(G0.w * K, G0.h * K), new THREE.MeshLambertMaterial({ map: groundTexture(L, false) }));
+  let groundKey = "";
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(G0.w * K, G0.h * K), new THREE.MeshLambertMaterial({ map: groundTexture(initialMap, false) }));
   ground.rotation.x = -Math.PI / 2;
   ground.position.set((G0.x + G0.w / 2) * K, 0, (G0.y + G0.h / 2) * K);
   ground.receiveShadow = true;
   scene.add(ground);
+
+  // 1) Ottoman Anatolia horizon: rolling foothills & snow/slate mountain peaks
   const hills = new THREE.Group();
   const hillM = [mat("#8a9a5a"), mat("#7a8a4e"), mat("#9aa466")];
   let ds = 3;
@@ -865,42 +1318,90 @@ export function createVillage(el, L) {
   bake(hills);
   scene.add(hills);
 
-  /* the parts that change: buildings by level, the plot, lamps */
+  // 2) Punjab (Old Lahore) horizon: flat fertile Five-Rivers alluvial plain (zero mountains!),
+  // distant mango groves, palm clusters & distant Mughal dome silhouettes on the flat skyline!
+  const plains = new THREE.Group();
+  const grovePts = [
+    [-450, -320], [180, -380], [820, -350], [1480, -400], [2120, -340], [2850, -320],
+    [3180, 320], [3220, 960], [3160, 1540], [-520, 420], [-560, 1180], [650, 2240], [1950, 2260],
+  ];
+  grovePts.forEach(([gx, gy], idx) => {
+    const X = gx * K, Z = gy * K;
+    plains.add(cyl(0.14, 0.2, 1.3, 5, mat("#5e3e24"), X, 0.65, Z, { cast: false }));
+    plains.add(ball(1.15 + (idx % 3) * 0.25, mat(idx % 2 ? "#357430" : "#448638"), X, 1.75, Z, 1, { cast: false }));
+    if (idx % 2 === 0) {
+      plains.add(cyl(0.1, 0.14, 2.6, 5, mat("#6e4e30"), X + 1.5, 1.3, Z + 0.4, { cast: false }));
+      plains.add(ball(0.65, mat("#4c8e3a"), X + 1.5, 2.7, Z + 0.4, 1, { cast: false }));
+    }
+  });
+  // Distant Lahore Fort / Mughal tomb dome silhouette on the northern horizon
+  plains.add(box(4.2, 1.6, 1.6, mat("#b66a52"), 13.5, 0.8, -6.2, { cast: false }));
+  plains.add(dome(1.05, mat("#efe8da"), 13.5, 1.6, -6.2, 10));
+  for (const dx of [-2.2, 2.2]) plains.add(cyl(0.16, 0.2, 3.2, 6, mat("#b66a52"), 13.5 + dx, 1.6, -6.2, { cast: false }));
+  bake(plains);
+  plains.visible = false;
+  scene.add(plains);
+
+  /* buildings, crops, trees & landmarks */
   let town = null;
   let townKey = "";
   const animated = { fires: [], smokes: [], sways: [] };
+
   function setLayout(T) {
     const key = JSON.stringify(T);
     if (key === townKey) return;
     townKey = key;
     const punjab = T.setting === "punjab";
-    if ((punjab ? "punjab" : "ottoman") !== groundSetting) {
-      groundSetting = punjab ? "punjab" : "ottoman";
+    const L = T.map || initialMap;
+
+    // Toggle Anatolian mountains vs flat Punjab alluvial plains!
+    hills.visible = !punjab;
+    plains.visible = punjab;
+
+    const gKey = `${punjab ? "punjab" : "ottoman"}:${JSON.stringify(L.roads)}:${JSON.stringify(L.field)}`;
+    if (gKey !== groundKey) {
+      groundKey = gKey;
       ground.material.map?.dispose();
       ground.material.map = groundTexture(L, punjab);
       ground.material.needsUpdate = true;
     }
+
     if (town) { scene.remove(town); disposeTree(town); }
     town = new THREE.Group();
     const { S, night } = T;
+
     town.add(punjab ? myPunjabHouse(S.house, T.house || 1, night) : myHouse(S.house, T.house || 1, night));
     town.add(punjab ? punjabMasjid(S.masjid, night) : masjid(S.masjid, night));
     town.add(punjab ? punjabHaveli(S.konak, night) : konak(S.konak, night));
-    town.add(bazaar(S.bazaar, night));
-    town.add(grainStall(S.grain.x, S.grain.y));
-    town.add(bakery(S.bakery, night, punjab));
-    town.add(smithy(S.smithy, night));
+    town.add(punjab ? punjabBazaar(S.bazaar, night) : bazaar(S.bazaar, night));
+    town.add(punjab ? punjabMandi(S.grain.x, S.grain.y) : grainStall(S.grain.x, S.grain.y));
+    town.add(punjab ? punjabTandoorDhaba(S.bakery, night) : bakery(S.bakery, night));
+    town.add(punjab ? punjabLohar(S.smithy, night) : smithy(S.smithy, night));
     town.add(khan(S.khan, night, punjab));
-    town.add(mektep(S.mektep, night, punjab));
+    town.add(punjab ? punjabMaktab(S.mektep, night) : mektep(S.mektep, night));
     town.add(punjab ? punjabKhooh(S.fountain.x, S.fountain.y) : fountain(S.fountain.x, S.fountain.y));
-    town.add(punjab ? punjabHouse(S.neighbour, { floors: 1, h: 66, brick: "#b86446", wins: 1, night, jharokha: false }) : townHouse(S.neighbour, { floors: 1, h: 66, stone: "#c4b090", wins: 1, night }));
+    town.add(punjab ? punjabHouse(S.neighbour, { floors: 1, h: 66, brick: "#be6c4a", wins: 1, night, jharokha: false }) : townHouse(S.neighbour, { floors: 1, h: 66, stone: "#c4b090", wins: 1, night }));
     town.add(punjab ? punjabHouse(S.widow, { floors: 1, h: 62, brick: "#ae5e42", wins: 1, night, jharokha: false }) : townHouse(S.widow, { floors: 1, h: 62, stone: "#bfae8e", wins: 1, night }));
+
+    // Unique Old Lahore landmarks: Lahori Darwaza city gate, Bohar Banyan Chowk, Wudu Hauz, Brick Nehr Canal & Bridge, and Zebu Bullock!
+    if (punjab && L.landmarks) {
+      if (L.landmarks.gate) town.add(lahoriGate(L.landmarks.gate.x, L.landmarks.gate.y, night));
+      if (L.landmarks.banyan) town.add(banyanChowk(L.landmarks.banyan.x, L.landmarks.banyan.y, night));
+      if (L.landmarks.hauz) town.add(wuduHauz(L.landmarks.hauz.x, L.landmarks.hauz.y));
+      if (L.landmarks.canalX) town.add(punjabCanal(L.landmarks.canalX, L.landmarks.bridgeY, (L.field.y0 + L.field.y1) / 2));
+      const farmOx = zebuBullock("#e8dec8");
+      farmOx.position.set((S.neighbour.x + 125) * K, 0, (S.neighbour.y + 35) * K);
+      farmOx.rotation.y = 2.2;
+      town.add(farmOx);
+    }
+
+    // Horse paddock
     const Hp = S.horses;
     const hx = Hp.x * K, hz = Hp.y * K;
     for (let i = 0; i < 6; i++) town.add(box(0.06, 0.6, 0.06, mat(TIMBER), hx - 1.2 + i * 0.48, 0.3, hz + 0.8));
     town.add(box(2.5, 0.05, 0.05, mat(TIMBER), hx, 0.5, hz + 0.8, { cast: false }));
     town.add(box(2.5, 0.05, 0.05, mat(TIMBER), hx, 0.3, hz + 0.8, { cast: false }));
-    [["#7a4a2a", -0.6, 0.4], ["#d8d0c0", 0.7, -0.1], ["#3a2a22", 0, -0.7]].forEach(([c, dx, dz], i) => {
+    [["#7a4a2a", -0.6, 0.4], ["#f0ece2", 0.7, -0.1], ["#3a2a22", 0, -0.7]].forEach(([c, dx, dz], i) => {
       const h = horse(c);
       h.position.set(hx + dx, 0, hz + dz);
       h.rotation.y = i * 1.7;
@@ -908,26 +1409,49 @@ export function createVillage(el, L) {
       h.traverse((o) => { if (o.isMesh) o.castShadow = true; });
       town.add(h);
     });
+
     const row = L.houses || [];
     row.forEach(([x, y, w, fl, c], i) => {
-      if (punjab) town.add(punjabHouse({ x, y, w, d: 110 }, { floors: fl, h: 62 + (i % 3) * 6, brick: [BRICK, "#be6448", "#a84e36"][i % 3], upper: c || "#f0dec0", wins: 1, night, jharokha: fl >= 2 && i % 2 === 0 }));
+      if (punjab) town.add(punjabHouse({ x, y, w, d: 110 }, { floors: fl, h: 62 + (i % 3) * 6, brick: [BRICK, "#be6448", "#a84e36"][i % 3], upper: c || "#f0dec0", wins: 1, night, jharokha: fl >= 2 }));
       else town.add(townHouse({ x, y, w, d: 110 }, { floors: fl, h: 62 + (i % 3) * 6, wall: c || LIME, stone: [STONE, "#c4b494", "#d0c2a0"][i % 3], wins: 1, night }));
     });
+
     const beds = T.beds || [];
     beds.forEach((b, i) => town.add(bed(L.field, i, Math.max(beds.length, 2), b.crop, b.stage, punjab)));
     const F = L.field;
-    for (let x = F.x0 - 10; x <= F.x1 + 10; x += 60) { town.add(box(0.05, 0.42, 0.05, mat(TIMBER), x * K, 0.21, (F.y1 + 16) * K)); town.add(box(0.05, 0.42, 0.05, mat(TIMBER), x * K, 0.21, (F.y0 - 16) * K)); }
-    town.add(box((F.x1 - F.x0 + 20) * K, 0.04, 0.04, mat(TIMBER), ((F.x0 + F.x1) / 2) * K, 0.34, (F.y1 + 16) * K, { cast: false }));
-    (L.trees || []).forEach(([k, x, y, s]) => town.add(k === "p" ? (punjab ? plane(x, y, s * 0.95) : poplar(x, y, s)) : k === "c" ? (punjab ? plane(x, y, s) : cypress(x, y, s)) : k === "b" ? bush(x, y, s) : plane(x, y, s)));
-    L.lamps.forEach(([lx, ly]) => town.add(lamp(lx, ly, night)));
+    if (punjab) {
+      // Low mud-bund irrigation ridges (watts) around your canal-fed Punjabi field
+      const fw = (F.x1 - F.x0 + 24) * K, fd = (F.y1 - F.y0 + 24) * K;
+      const fcx = ((F.x0 + F.x1) / 2) * K, fcz = ((F.y0 + F.y1) / 2) * K;
+      town.add(box(fw, 0.14, 0.12, mat("#8a623c"), fcx, 0.07, (F.y1 + 14) * K));
+      town.add(box(fw, 0.14, 0.12, mat("#8a623c"), fcx, 0.07, (F.y0 - 14) * K));
+      town.add(box(0.12, 0.14, fd, mat("#8a623c"), (F.x0 - 14) * K, 0.07, fcz));
+    } else {
+      for (let x = F.x0 - 10; x <= F.x1 + 10; x += 60) { town.add(box(0.05, 0.42, 0.05, mat(TIMBER), x * K, 0.21, (F.y1 + 16) * K)); town.add(box(0.05, 0.42, 0.05, mat(TIMBER), x * K, 0.21, (F.y0 - 16) * K)); }
+      town.add(box((F.x1 - F.x0 + 20) * K, 0.04, 0.04, mat(TIMBER), ((F.x0 + F.x1) / 2) * K, 0.34, (F.y1 + 16) * K, { cast: false }));
+    }
+
+    (L.trees || []).forEach(([k, x, y, s]) => {
+      if (k === "m") town.add(mangoTree(x, y, s));
+      else if (k === "palm") town.add(palmTree(x, y, s));
+      else if (k === "cane") town.add(sugarcaneClump(x, y, s));
+      else if (k === "p") town.add(poplar(x, y, s));
+      else if (k === "c") town.add(cypress(x, y, s));
+      else if (k === "b") town.add(bush(x, y, s));
+      else town.add(plane(x, y, s));
+    });
+
+    (L.lamps || []).forEach(([lx, ly]) => town.add(lamp(lx, ly, night, punjab)));
+
     if (T.season === "ramadan" || T.season === "eid") {
       for (let i = 0; i < 12; i++) {
-        const lx = L.square.x - 300 + i * 55, ly = L.square.y - 150 + Math.sin(i) * 20;
+        const lx = L.square.x - 260 + i * 48, ly = L.square.y - 150 + Math.sin(i) * 20;
         const c = T.season === "eid" ? ["#c84a3a", "#e8c060", "#3a8a5a"][i % 3] : "#e8a040";
         town.add(box(0.18, 0.26, 0.18, glowMat(c), lx * K, 2.3, ly * K, { cast: false }));
         if (night) town.add(glow(1.1, lx * K, 2.3, ly * K, 0.7));
       }
     }
+
     bake(town);
     animated.fires = []; animated.smokes = []; animated.sways = [];
     town.traverse((o) => {
@@ -939,7 +1463,7 @@ export function createVillage(el, L) {
     scene.add(town);
   }
 
-  /* things that move */
+  /* moving actors, birds & flying Lahori kites! */
   const ghostM = new THREE.MeshBasicMaterial({ color: "#fff6dc", opacity: 0.42, depthWrite: false, depthFunc: THREE.GreaterDepth, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
   let me = null, ghost = null, meLook = "";
   let folkSetting = "";
@@ -951,6 +1475,7 @@ export function createVillage(el, L) {
     folkSetting = setting;
   };
   rebuildFolk("ottoman");
+
   const npcs = new Map();
   const bangs = new Map();
   const getNpc = (id, lookKey, setting) => {
@@ -980,6 +1505,7 @@ export function createVillage(el, L) {
   arrowWrap.add(arrow);
   scene.add(arrowWrap);
   const puffs = Array.from({ length: 8 }, () => { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.12, 0), new THREE.MeshLambertMaterial({ color: "#d8ccaa", transparent: true, opacity: 0.6 })); scene.add(m); return m; });
+
   const birds = Array.from({ length: 4 }, () => {
     const g = new THREE.Group();
     const wm = mat("#3a2a1a");
@@ -988,6 +1514,29 @@ export function createVillage(el, L) {
     r.add(box(0.35, 0.02, 0.1, wm, 0.17, 0, 0, { cast: true }));
     g.add(l, r);
     g.userData = { l, r };
+    scene.add(g);
+    return g;
+  });
+
+  // Colourful diamond Lahori Kites (Patang) dancing over the rooftops of Old Lahore!
+  const KITE_ANCHORS = [
+    [14.5, 4.6, "#e63c32", "#ffd248"],
+    [16.8, 4.9, "#1f8c5c", "#fff5dc"],
+    [19.8, 5.1, "#f0a422", "#a82448"],
+    [9.2,  7.6, "#2c7ab8", "#ffd248"],
+    [21.8, 7.8, "#b82c58", "#fff0c8"],
+    [18.2, 11.2, "#e86428", "#ffe066"],
+  ];
+  const kites = KITE_ANCHORS.map(([ax, az, c1, c2]) => {
+    const g = new THREE.Group();
+    const diamond = box(0.38, 0.38, 0.02, mat(c1, { emissive: c1, emissiveIntensity: 0.25 }), 0, 0, 0, { cast: false });
+    diamond.rotation.z = Math.PI / 4;
+    const trim = box(0.18, 0.18, 0.025, mat(c2), 0, 0, 0, { cast: false });
+    trim.rotation.z = Math.PI / 4;
+    const tail = mesh(new THREE.ConeGeometry(0.09, 0.2, 3), mat(c2), 0, -0.32, 0, { cast: false });
+    g.add(diamond, trim, tail);
+    g.userData = { ax, az };
+    g.visible = false;
     scene.add(g);
     return g;
   });
@@ -1030,11 +1579,12 @@ export function createVillage(el, L) {
   function frame(s) {
     const t = s.t;
     const setting = s.setting || "ottoman";
+    const punjab = setting === "punjab";
     if (setting !== folkSetting) rebuildFolk(setting);
     const heroKey = `${setting}:${s.look}`;
     if (heroKey !== meLook) {
       if (me) { scene.remove(me.root); scene.remove(ghost.root); }
-      const map = setting === "punjab" ? PUNJAB_LOOK : PEOPLE_LOOK;
+      const map = punjab ? PUNJAB_LOOK : PEOPLE_LOOK;
       const lk = map[s.look] || map.man;
       me = person(lk); ghost = person(lk, ghostM);
       me.root.traverse((o) => { o.renderOrder = 2; });
@@ -1079,10 +1629,10 @@ export function createVillage(el, L) {
       b.position.set(n.x * K, 1.95 + Math.sin(t * 4 + n.x) * 0.08, n.y * K);
     }
     for (const b of bangs.values()) if (!bseen.has(b)) b.visible = false;
-    // ring under the thing you can use
+
     nearRing.visible = !!s.near;
     if (s.near) { nearRing.position.set(s.near.x * K, 0.04, s.near.y * K); const k = 1 + Math.sin(t * 5) * 0.08; nearRing.scale.set(k, k, k); }
-    // arrow to where you're asked to go
+
     arrowWrap.visible = !!s.goal;
     if (s.goal) {
       const a = Math.atan2(s.goal.y - s.me.y, s.goal.x - s.me.x);
@@ -1090,13 +1640,13 @@ export function createVillage(el, L) {
       arrowWrap.position.set(s.me.x * K + Math.cos(a) * r, 0.05, s.me.y * K + Math.sin(a) * r);
       arrowWrap.rotation.y = -a;
     }
-    // footstep dust
+
     puffs.forEach((m, i) => {
       const p = s.puffs[s.puffs.length - 1 - i];
       m.visible = !!p;
       if (p) { const k = (t - p.t) / 0.7; m.position.set(p.x * K, 0.08 + k * 0.2, p.y * K); m.scale.setScalar(0.6 + k * 1.6); m.material.opacity = 0.55 * (1 - k); }
     });
-    // birds (day only)
+
     birds.forEach((g, i) => {
       g.visible = !sky.night;
       const k = (t * 0.03 + i * 0.25) % 1;
@@ -1104,13 +1654,28 @@ export function createVillage(el, L) {
       const f = Math.sin(t * 8 + i) * 0.5;
       g.userData.l.rotation.z = f; g.userData.r.rotation.z = -f;
     });
+
+    // Flying Lahori kites (patang) over Old Lahore rooftops during daytime!
+    kites.forEach((kt, i) => {
+      kt.visible = punjab && !sky.night;
+      if (!kt.visible) return;
+      const { ax, az } = kt.userData;
+      kt.position.set(
+        ax + Math.sin(t * 1.3 + i * 1.7) * 0.65,
+        4.4 + (i % 3) * 0.55 + Math.cos(t * 1.8 + i) * 0.28,
+        az + Math.cos(t * 1.1 + i * 2.1) * 0.45
+      );
+      kt.rotation.z = Math.sin(t * 2.1 + i) * 0.32;
+      kt.rotation.y = view.yaw;
+    });
+
     animated.fires.forEach((o) => { o.scale.setScalar(0.85 + Math.sin(t * 9) * 0.15); });
     animated.smokes.forEach((o) => {
       const c = o.userData.smoke;
       o.children.forEach((m, i) => { const k = (t * 0.4 + i / 4) % 1; m.position.set(c.x + Math.sin(k * 6 + i) * 0.18, c.y + k * 1.6, c.z); m.scale.setScalar(0.6 + k * 1.8); m.material.opacity = 0.5 * (1 - k); });
     });
     animated.sways.forEach((o) => { o.rotation.z = Math.sin(t * 0.9 + o.userData.sway * 0.013) * 0.04; o.rotation.x = Math.cos(t * 0.7 + o.userData.sway * 0.011) * 0.03; });
-    // camera follows you
+
     const tx = Math.min(25, Math.max(2.5, s.me.x * K)), tz = Math.min(16.5, Math.max(4.5, s.me.y * K));
     if (!camReady) { look.set(tx, 0.6, tz); camReady = true; }
     look.x += (tx - look.x) * Math.min(1, s.dt * 4);
@@ -1129,7 +1694,6 @@ export function createVillage(el, L) {
   }
 
   const v = new THREE.Vector3();
-  // map point -> screen pixels (for words and bubbles drawn over the game)
   function project(x, y, h = 0) {
     v.set(x * K, h, y * K).project(camera);
     return { x: ((v.x + 1) / 2) * W, y: ((1 - v.y) / 2) * H, on: v.z < 1 && Math.abs(v.x) < 1.2 && Math.abs(v.y) < 1.2 };
@@ -1137,7 +1701,6 @@ export function createVillage(el, L) {
   const ray = new THREE.Raycaster();
   const plane0 = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const hit = new THREE.Vector3();
-  // screen pixels -> map point on the ground
   function toMap(px, py) {
     const r = el.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2(((px - r.left) / r.width) * 2 - 1, -((py - r.top) / r.height) * 2 + 1), camera);

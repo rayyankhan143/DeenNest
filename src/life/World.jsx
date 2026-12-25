@@ -20,58 +20,136 @@ const WALK_SPEED = 290;
 const RIDE_SPEED = 455;
 const REACH = 138;
 
-export const SPOTS = {
-  neighbour: { x: 300, y: 560, w: 190, d: 120 },
-  house:     { x: 580, y: 560, w: 260, d: 150 },
-  widow:     { x: 340, y: 1380, w: 190, d: 120 },
-  masjid:    { x: 1350, y: 460, w: 360, d: 220 },
-  fountain:  { x: 1120, y: 770, w: 140, d: 90 },
-  mektep:    { x: 1120, y: 1240, w: 250, d: 140 },
-  konak:     { x: 1920, y: 430, w: 310, d: 170 },
-  grain:     { x: 1640, y: 880, w: 150, d: 100 },
-  bazaar:    { x: 1960, y: 860, w: 420, d: 150 },
-  bakery:    { x: 2380, y: 860, w: 210, d: 130 },
-  smithy:    { x: 2320, y: 1260, w: 200, d: 130 },
-  khan:      { x: 1780, y: 1460, w: 380, d: 210 },
-  horses:    { x: 2260, y: 1470, w: 250, d: 140 },
+const OTTOMAN_LAYOUT = {
+  spots: {
+    neighbour: { x: 300, y: 560, w: 190, d: 120 },
+    house:     { x: 580, y: 560, w: 260, d: 150 },
+    widow:     { x: 340, y: 1380, w: 190, d: 120 },
+    masjid:    { x: 1350, y: 460, w: 360, d: 220 },
+    fountain:  { x: 1120, y: 770, w: 140, d: 90 },
+    mektep:    { x: 1120, y: 1240, w: 250, d: 140 },
+    konak:     { x: 1920, y: 430, w: 310, d: 170 },
+    grain:     { x: 1640, y: 880, w: 150, d: 100 },
+    bazaar:    { x: 1960, y: 860, w: 420, d: 150 },
+    bakery:    { x: 2380, y: 860, w: 210, d: 130 },
+    smithy:    { x: 2320, y: 1260, w: 200, d: 130 },
+    khan:      { x: 1780, y: 1460, w: 380, d: 210 },
+    horses:    { x: 2260, y: 1470, w: 250, d: 140 },
+  },
+  field: { x0: 260, x1: 720, y0: 840, y1: 1120 },
+  square: { x: 1350, y: 720 },
+  choicePos: { x: 1350, y: 730 },
+  lamps: [[440, 650], [790, 680], [1140, 650], [1540, 650], [1920, 640], [1680, 960], [2180, 960], [1420, 1180], [1780, 1520]],
+  roads: [
+    ["M120 680 C500 690 950 700 1350 720 S1950 930 2560 930", 88],
+    ["M1350 720 C1420 980 1560 1240 1780 1530", 76],
+    ["M580 570 V830 M1920 450 V700 M1120 820 V1260 M2320 930 V1480", 62],
+  ],
+  houses: [
+    [240, 290, 150, 2, "#efe6d2"], [430, 285, 140, 1, "#e8dcc4"], [860, 310, 160, 2, "#f2ead8"],
+    [1040, 300, 145, 2, "#e6d8be"], [1630, 300, 150, 1, "#efe6d2"], [2240, 310, 160, 2, "#f0e4cc"],
+    [2440, 320, 150, 2, "#e6d8be"], [860, 1420, 155, 1, "#efe6d2"], [1380, 1460, 160, 2, "#e8dcc4"],
+  ],
+  trees: [
+    ["c", 1150, 380, 1.1], ["c", 1555, 380, 1.15], ["pl", 1220, 620, 1.05], ["pl", 1540, 640, 0.95],
+    ["p", 180, 500, 1.1], ["p", 210, 920, 1.0], ["p", 780, 1020, 1.05], ["p", 2560, 640, 1.15],
+    ["p", 2540, 1120, 1.05], ["pl", 1740, 520, 0.95], ["c", 2100, 390, 1.05], ["pl", 920, 960, 0.9],
+    ["b", 460, 810, 0.9], ["b", 740, 810, 0.85], ["b", 1260, 1280, 0.9], ["b", 2060, 1490, 0.9],
+  ],
+  npcPos: {
+    muhtar:  { x: 1860, y: 605 },
+    rival:   { x: 1985, y: 605 },
+    imam:    { x: 1470, y: 530 },
+    baker:   { x: 2380, y: 915 },
+    cloth:   { x: 1960, y: 925 },
+    grain:   { x: 1640, y: 930 },
+    khanci:  { x: 1780, y: 1515 },
+    horse:   { x: 2220, y: 1525 },
+    smith:   { x: 2320, y: 1315 },
+    teacher: { x: 1120, y: 1295 },
+    midwife: { x: 1135, y: 835 },
+    widow:   { x: 340, y: 1430 },
+    farmer:  { x: 300, y: 615 },
+  },
+  stops: [[780, 680], [1180, 690], [1480, 710], [1820, 940], [2160, 940], [1640, 1200], [1280, 1140], [920, 740], [1760, 1525]],
+  landmarks: null,
 };
-const FIELD = { x0: 260, x1: 720, y0: 840, y1: 1120 };
-const SQUARE = { x: 1350, y: 720 };
 
-const LAMPS = [[440, 650], [790, 680], [1140, 650], [1540, 650], [1920, 640], [1680, 960], [2180, 960], [1420, 1180], [1780, 1520]];
-const ROADS = [
-  [`M120 680 C500 690 950 700 ${SQUARE.x} ${SQUARE.y} S1950 930 2560 930`, 88],
-  [`M${SQUARE.x} ${SQUARE.y} C1420 980 1560 1240 1780 1530`, 76],
-  [`M580 570 V830 M1920 450 V700 M1120 820 V1260 M2320 930 V1480`, 62],
-];
-const HOUSES_ROW = [
-  [240, 290, 150, 2, "#efe6d2"], [430, 285, 140, 1, "#e8dcc4"], [860, 310, 160, 2, "#f2ead8"],
-  [1040, 300, 145, 2, "#e6d8be"], [1630, 300, 150, 1, "#efe6d2"], [2240, 310, 160, 2, "#f0e4cc"],
-  [2440, 320, 150, 2, "#e6d8be"], [860, 1420, 155, 1, "#efe6d2"], [1380, 1460, 160, 2, "#e8dcc4"],
-];
-const TREES = [
-  ["c", 1150, 380, 1.1], ["c", 1555, 380, 1.15], ["pl", 1220, 620, 1.05], ["pl", 1540, 640, 0.95],
-  ["p", 180, 500, 1.1], ["p", 210, 920, 1.0], ["p", 780, 1020, 1.05], ["p", 2560, 640, 1.15],
-  ["p", 2540, 1120, 1.05], ["pl", 1740, 520, 0.95], ["c", 2100, 390, 1.05], ["pl", 920, 960, 0.9],
-  ["b", 460, 810, 0.9], ["b", 740, 810, 0.85], ["b", 1260, 1280, 0.9], ["b", 2060, 1490, 0.9],
-];
-const MAP = { square: SQUARE, field: FIELD, lamps: LAMPS, roads: ROADS, houses: HOUSES_ROW, trees: TREES };
-
-const NPC_POS = {
-  muhtar:  { x: 1860, y: 605 },
-  rival:   { x: 1985, y: 605 },
-  imam:    { x: 1470, y: 530 },
-  baker:   { x: 2380, y: 915 },
-  cloth:   { x: 1960, y: 925 },
-  grain:   { x: 1640, y: 930 },
-  khanci:  { x: 1780, y: 1515 },
-  horse:   { x: 2220, y: 1525 },
-  smith:   { x: 2320, y: 1315 },
-  teacher: { x: 1120, y: 1295 },
-  midwife: { x: 1135, y: 835 },
-  widow:   { x: 340, y: 1430 },
-  farmer:  { x: 300, y: 615 },
+// 1850s Punjab / Old Lahore: completely rearranged geography!
+// - West: Walled Lahori Darwaza gate, Grand Badshahi-style Jama Masjid & red-sandstone wudu sehan, GT Road Serai & Tonga Adda
+// - Center: Giant spreading Bohar (Banyan) Chowk chabutra, Verandah Maktab, Lohar bamboo forge, Persian-wheel Khooh
+// - North-East: Cotton & Grain Mandi, Anarkali Bazaar Gali, Open-air Dhaba Tandoor
+// - East / South-East: Walled Bari Haveli Charbagh estate, your canal-side farmhouse, sarson/cotton plot & flowing brick Nehr canal!
+const PUNJAB_LAYOUT = {
+  spots: {
+    masjid:    { x: 560,  y: 490,  w: 380, d: 220 },
+    grain:     { x: 1120, y: 470,  w: 170, d: 110 },
+    bazaar:    { x: 1560, y: 470,  w: 430, d: 150 },
+    bakery:    { x: 2010, y: 480,  w: 230, d: 135 },
+    mektep:    { x: 920,  y: 840,  w: 250, d: 140 },
+    konak:     { x: 2210, y: 830,  w: 310, d: 170 },
+    widow:     { x: 340,  y: 1060, w: 190, d: 120 },
+    smithy:    { x: 1180, y: 1210, w: 200, d: 125 },
+    fountain:  { x: 1490, y: 1180, w: 150, d: 100 },
+    house:     { x: 1860, y: 1210, w: 260, d: 150 },
+    neighbour: { x: 2230, y: 1210, w: 190, d: 120 },
+    khan:      { x: 560,  y: 1380, w: 380, d: 210 },
+    horses:    { x: 980,  y: 1430, w: 250, d: 140 },
+  },
+  field: { x0: 1740, x1: 2240, y0: 1355, y1: 1555 },
+  square: { x: 560, y: 690 },
+  choicePos: { x: 1280, y: 940 },
+  lamps: [[280, 720], [560, 560], [840, 620], [1140, 555], [1560, 555], [1980, 560], [1280, 940], [2080, 960], [1510, 1265], [1860, 1295], [560, 1445]],
+  roads: [
+    // Grand Trunk Road entering through Lahori Darwaza into Masjid Sehan, curving past Bohar Chowk to the Canal Bridge
+    ["M90 740 L560 720 C900 710 1080 880 1280 910 S1780 1285 2620 1280", 88],
+    // Anarkali Bazaar avenue branching north-east from Masjid Sehan
+    ["M720 660 C920 575 1320 565 2180 575", 78],
+    // Mohalla & Serai Tonga Adda road heading south-west, plus Haveli lane
+    ["M560 820 V1450 M560 1440 H1020 M1280 910 C1620 935 1940 975 2210 990 M1490 925 V1265", 66],
+  ],
+  houses: [
+    [290, 295, 145, 2, "#f3dfb8"], [890, 295, 150, 2, "#edd4aa"], [2285, 325, 155, 2, "#f4e2c2"],
+    [1345, 1490, 155, 1, "#edd6b0"], [1535, 1500, 150, 2, "#f2dfc0"],
+  ],
+  trees: [
+    // "m" = Mango tree with golden mangoes, "palm" = Date/fan palm, "cane" = Sugarcane clump, "b" = Bush
+    ["palm", 350, 520, 1.1], ["palm", 770, 520, 1.05], ["m", 820, 1120, 1.1], ["m", 1650, 1080, 1.05],
+    ["m", 2040, 1035, 1.0], ["palm", 2380, 1080, 1.1], ["m", 2370, 520, 1.1], ["palm", 180, 960, 1.05],
+    ["cane", 2375, 1410, 1.0], ["cane", 2375, 1510, 1.05], ["cane", 1655, 1460, 1.0],
+    ["cane", 2585, 1140, 1.1], ["cane", 2585, 1420, 1.1],
+    ["b", 1045, 550, 0.9], ["b", 1810, 550, 0.9], ["b", 1710, 1345, 0.9], ["b", 2270, 1345, 0.9],
+  ],
+  npcPos: {
+    imam:    { x: 675,  y: 545 },
+    grain:   { x: 1120, y: 525 },
+    cloth:   { x: 1560, y: 535 },
+    baker:   { x: 2010, y: 540 },
+    teacher: { x: 920,  y: 895 },
+    muhtar:  { x: 2150, y: 995 },
+    rival:   { x: 2275, y: 995 },
+    widow:   { x: 340,  y: 1115 },
+    smith:   { x: 1180, y: 1265 },
+    midwife: { x: 1505, y: 1245 },
+    farmer:  { x: 2230, y: 1265 },
+    khanci:  { x: 560,  y: 1435 },
+    horse:   { x: 950,  y: 1485 },
+  },
+  stops: [[560, 690], [820, 635], [1140, 575], [1560, 575], [1960, 580], [1380, 935], [1760, 965], [1520, 1280], [920, 945]],
+  landmarks: {
+    gate: { x: 200, y: 740 },
+    banyan: { x: 1280, y: 840 },
+    canalX: 2490,
+    bridgeY: 1280,
+    hauz: { x: 560, y: 690 },
+  },
 };
+
+const LAYOUTS = {
+  ottoman: OTTOMAN_LAYOUT,
+  punjab: PUNJAB_LAYOUT,
+};
+export const SPOTS = OTTOMAN_LAYOUT.spots;
 
 const LINES = {
   ottoman: {
@@ -91,34 +169,47 @@ const LINES = {
   },
   punjab: {
     muhtar:  "Keep your zaban (word) and care for your mohalla. Lahore remembers an honest hand.",
-    imam:    "As-salamu alaykum! Come sit in the Jama Masjid sehan after jama'ah — hearts meet there.",
-    baker:   "Garama-garam naan and kulchas from the tandoor! Take a shift whenever you're ready.",
-    cloth:   "Fresh cotton and Kashmiri shawls in Anarkali Bazaar today — come run the counter!",
-    grain:   "Bring your sarson, kapas and kanak to my mandi stall — special Town Orders pay extra rupees!",
-    khanci:  "Hop onto a Lahori Tonga at the adda for a delivery run! With your own horse, you keep +45% more.",
-    horse:   `A fine Punjab mare costs ${HORSE_COST} rupees — ride fast and earn top tonga fares!`,
-    smith:   "Honest steel outlasts big boasts, bhai. Keep your work clean.",
+    imam:    "As-salamu alaykum! Come sit by the wudu hauz in the Jama Masjid sehan after jama'ah — hearts meet there.",
+    baker:   "Garama-garam kalonji naan and kulchas straight from the sunken clay tandoor! Take a shift whenever you're ready.",
+    cloth:   "Sweet Multani mangoes, gur, phulkari shawls and cool lassi in Anarkali Bazaar today — come run the dukan!",
+    grain:   "Bring your sarson, kapas cotton and kanak wheat to my mandi — special Town Orders pay extra rupees!",
+    khanci:  "Steer a jingling Lahori Tonga along the Nehr canal bank! With your own mare, you keep +45% more.",
+    horse:   `A fine Punjab mare costs ${HORSE_COST} rupees — ride across the canal bridge and earn top tonga fares!`,
+    smith:   "Under this bamboo shed, honest steel outlasts big boasts, bhai. Keep your work clean.",
     teacher: "The children on the maktab verandah just finished Juz Amma. Pray for them!",
-    midwife: "Sweet cool water from the brick khooh and an honest heart — the best hakim medicine.",
-    widow:   "May Allah put barakah in every home that looks out for orphans on our lane.",
-    farmer:  "Give your sarson and cotton beds an extra watering — they'll ripen much faster!",
-    rival:   "A Chaudhry needs land and silver, friend. We'll see whom the biradari chooses at the Bari Haveli.",
+    midwife: "Cool water drawn by the bullock khooh and a clean heart — the best hakim medicine.",
+    widow:   "May Allah put barakah in every home that looks out for orphans in our mohalla.",
+    farmer:  "Open the khal sluice from the canal to water your sarson and cotton beds — they'll ripen 35 minutes faster!",
+    rival:   "A Chaudhry needs land and silver, friend. We'll see whom the biradari chooses at the Bari Haveli gardens.",
   },
 };
 
 const GREET = {
   ottoman: ["As-salamu alaykum!", "Wa alaykum as-salam!", "Fine breeze over the hills.", "Fresh loaves at Hasan Usta's fırın!", "Check today's Town Orders at Rıza's stall!"],
-  punjab:  ["As-salamu alaykum!", "Wa alaykum as-salam!", "The sarson fields look like gold today!", "Hot kulchas at Ustad Fazal Din's tandoor!", "Tonga leaving from the adda!"],
+  punjab:  ["As-salamu alaykum!", "Wa alaykum as-salam!", "Look at the kites over Anarkali!", "Cool breeze off the Nehr canal!", "Hot kalonji naans at Fazal Din's tandoor!", "Tonga leaving from Lahori Darwaza!"],
 };
 
-function blockers() {
+function blockers(M) {
   const out = [];
+  const S = M.spots;
   const add = (k, pad = 0) => {
-    const s = SPOTS[k];
+    const s = S[k];
     out.push({ x0: s.x - s.w / 2 - pad, x1: s.x + s.w / 2 + pad, y0: s.y - s.d - 10, y1: s.y + 6 });
   };
   for (const k of ["neighbour", "house", "widow", "masjid", "mektep", "konak", "bazaar", "bakery", "smithy", "khan"]) add(k);
-  out.push({ x0: SPOTS.horses.x - 130, x1: SPOTS.horses.x + 130, y0: SPOTS.horses.y - 90, y1: SPOTS.horses.y + 75 });
+  out.push({ x0: S.horses.x - 130, x1: S.horses.x + 130, y0: S.horses.y - 90, y1: S.horses.y + 75 });
+  if (M.landmarks) {
+    const { gate, banyan, canalX, bridgeY } = M.landmarks;
+    if (gate) {
+      out.push({ x0: gate.x - 46, x1: gate.x + 46, y0: gate.y - 150, y1: gate.y - 58 });
+      out.push({ x0: gate.x - 46, x1: gate.x + 46, y0: gate.y + 58, y1: gate.y + 150 });
+    }
+    if (banyan) out.push({ x0: banyan.x - 68, x1: banyan.x + 68, y0: banyan.y - 52, y1: banyan.y + 46 });
+    if (canalX) {
+      out.push({ x0: canalX - 44, x1: canalX + 44, y0: 240, y1: bridgeY - 52 });
+      out.push({ x0: canalX - 44, x1: canalX + 44, y0: bridgeY + 52, y1: 1585 });
+    }
+  }
   return out;
 }
 function blocked(x, y, rects) {
@@ -126,10 +217,9 @@ function blocked(x, y, rects) {
   return rects.some((r) => x > r.x0 && x < r.x1 && y > r.y0 && y < r.y1);
 }
 
-const STOPS = [[780, 680], [1180, 690], [1480, 710], [1820, 940], [2160, 940], [1640, 1200], [1280, 1140], [920, 740], [1760, 1525]];
-function folkAt(i, t) {
+function folkAt(i, t, stops) {
   const r = rng(i * 37 + 11);
-  const order = Array.from({ length: 5 }, () => STOPS[Math.floor(r() * STOPS.length)]);
+  const order = Array.from({ length: 5 }, () => stops[Math.floor(r() * stops.length)]);
   const legs = order.map((p, k) => [p, order[(k + 1) % order.length]]);
   const lens = legs.map(([a, c]) => Math.hypot(c[0] - a[0], c[1] - a[1]) / 70 + 4);
   const total = lens.reduce((a, c) => a + c, 0);
@@ -146,7 +236,7 @@ function folkAt(i, t) {
     }
     u -= lens[k];
   }
-  return { x: STOPS[0][0], y: STOPS[0][1], dir: { x: 0, y: 1 }, moving: false, phase: 0 };
+  return { x: stops[0][0], y: stops[0][1], dir: { x: 0, y: 1 }, moving: false, phase: 0 };
 }
 
 function Stick({ vec }) {
@@ -189,6 +279,11 @@ export default function World({ L, ui }) {
   const nav = useNavigate();
 
   const setting = game.setting || "ottoman";
+  const M = LAYOUTS[setting] || OTTOMAN_LAYOUT;
+  const curSpots = M.spots;
+  const curField = M.field;
+  const curSquare = M.square;
+  const curNpcPos = M.npcPos;
   const T = themeOf(setting);
   const P = peopleOf(setting);
   const FAMS = familiesOf(setting);
@@ -208,18 +303,23 @@ export default function World({ L, ui }) {
   const st = useRef(null);
   if (!st.current) {
     st.current = {
-      x: SPOTS.house.x, y: SPOTS.house.y + 85, dir: { x: 0, y: 1 }, moving: false, phase: 0,
-      horseAt: { x: SPOTS.house.x + 150, y: SPOTS.house.y + 65 },
+      x: curSpots.house.x, y: curSpots.house.y + 85, dir: { x: 0, y: 1 }, moving: false, phase: 0,
+      horseAt: { x: curSpots.house.x + 150, y: curSpots.house.y + 65 },
       t: 0, dt: 0, folk: [], target: null, keys: {}, puffs: [],
     };
   }
   const [riding, setRiding] = useState(false);
   const ridingRef = useRef(false);
   ridingRef.current = !!(game.horse && riding);
+  const settingRef = useRef(setting);
+  settingRef.current = setting;
+  const stopsRef = useRef(M.stops);
+  stopsRef.current = M.stops;
   const stick = useRef({ x: 0, y: 0 });
   const [sound, setSound] = useState(() => localStorage.getItem("deenhub_life_sound") !== "off");
   const soundOn = useRef(sound);
   soundOn.current = sound;
+  const audioWoken = useRef(false);
   useEffect(() => () => stopSound(), []);
 
   const clock = gameClock(now);
@@ -230,7 +330,14 @@ export default function World({ L, ui }) {
   const nxtPrayer = nextPrayer(clock.min);
   const prayedThis = curPrayer && game.prayed?.includes(curPrayer.id);
 
-  const wake = () => { if (soundOn.current) startSound(night); };
+  const wake = () => {
+    audioWoken.current = true;
+    if (soundOn.current) startSound(night, setting);
+  };
+  useEffect(() => {
+    if (audioWoken.current && soundOn.current) startSound(night, setting);
+  }, [night, setting]);
+
   const [panel, setPanel] = useState(null);
   const [choiceOpen, setChoiceOpen] = useState(false);
   const [after, setAfter] = useState(false);
@@ -241,6 +348,22 @@ export default function World({ L, ui }) {
   const [horseName, setHorseName] = useState("");
   const [voteResult, setVoteResult] = useState(null);
   const [gain, setGain] = useState(null);
+
+  // When switching worlds (Ottoman <-> Punjab), snap player & horse to that town's home courtyard
+  const prevSetting = useRef(setting);
+  useEffect(() => {
+    if (prevSetting.current !== setting) {
+      prevSetting.current = setting;
+      const hs = (LAYOUTS[setting] || OTTOMAN_LAYOUT).spots.house;
+      st.current.x = hs.x;
+      st.current.y = hs.y + 85;
+      st.current.horseAt = { x: hs.x + 150, y: hs.y + 65 };
+      st.current.target = null;
+      st.current.puffs = [];
+      setRiding(false);
+      setTut(!localStorage.getItem(`deenhub_life_tut_${setting}`));
+    }
+  }, [setting]);
 
   useEffect(() => {
     const k = "deenhub_life_coins";
@@ -254,7 +377,7 @@ export default function World({ L, ui }) {
     sessionStorage.setItem(k, String(game.coins));
   }, [game.coins]);
 
-  const rects = useMemo(() => blockers(), []);
+  const rects = useMemo(() => blockers(M), [M]);
   const liveBeds = useMemo(() => game.beds.map((b) => ({ ...b, ...bedState(b, now) })), [game.beds, now]);
 
   const startJob = useCallback((job) => {
@@ -273,35 +396,36 @@ export default function World({ L, ui }) {
     const ripeCount = liveBeds.filter((b) => b.stage === "ripe" || b.stage === "late").length;
     const tendCount = liveBeds.filter((b) => b.canTend).length;
     const readyOrders = (game.orders || []).filter((o) => !o.done && (game.store[o.crop] || 0) >= o.qty).length;
+    const cp = M.choicePos || { x: curSquare.x, y: curSquare.y + 10 };
 
     if (game.choice) {
-      list.push({ id: "choice", x: SQUARE.x, y: SQUARE.y + 10, icon: game.choice.big ? "⭐" : "💬", label: game.choice.big ? "Night before the vote" : "Today's choice", go: () => setChoiceOpen(true) });
+      list.push({ id: "choice", x: cp.x, y: cp.y, icon: game.choice.big ? "⭐" : "💬", label: game.choice.big ? "Night before the vote" : "Today's choice", go: () => setChoiceOpen(true) });
     }
-    list.push({ id: "house", x: SPOTS.house.x, y: SPOTS.house.y + 45, icon: "🏠", label: "Your home & goals", go: () => setPanel({ house: true }) });
+    list.push({ id: "house", x: curSpots.house.x, y: curSpots.house.y + 45, icon: "🏠", label: "Your home & goals", go: () => setPanel({ house: true }) });
     list.push({
-      id: "plot", x: (FIELD.x0 + FIELD.x1) / 2, y: FIELD.y0 - 25,
+      id: "plot", x: (curField.x0 + curField.x1) / 2, y: curField.y0 - 25,
       icon: ripeCount ? "🌾" : tendCount ? "💧" : "🌱",
       label: ripeCount ? `Harvest (${ripeCount} ripe!)` : tendCount ? `Water plot (${tendCount})` : "Your plot",
       go: () => setPanel({ plot: true }),
     });
-    list.push({ id: "masjid", x: SPOTS.masjid.x, y: SPOTS.masjid.y + 45, icon: "🕌", label: curPrayer && !prayedThis ? `Pray ${curPrayer.label} jama'ah` : "The Masjid", go: () => setPanel({ masjid: true }) });
-    list.push({ id: "bakery", x: SPOTS.bakery.x, y: SPOTS.bakery.y + 45, icon: "🫓", label: `Work: ${jobLabel("bakery", setting)}`, go: () => startJob("bakery") });
-    list.push({ id: "bazaar", x: SPOTS.bazaar.x, y: SPOTS.bazaar.y + 45, icon: "⚖️", label: `Work: ${jobLabel("bazaar", setting)}`, go: () => startJob("bazaar") });
-    list.push({ id: "grain", x: SPOTS.grain.x, y: SPOTS.grain.y + 45, icon: readyOrders ? "📜" : "🌾", label: readyOrders ? `Deliver Order (${readyOrders}!)` : `${P.grain.name}'s Mandi`, go: () => setPanel({ grain: true }) });
-    list.push({ id: "khan", x: SPOTS.khan.x, y: SPOTS.khan.y + 45, icon: "🐎", label: `Drive: ${jobLabel("carting", setting)}`, go: () => setPanel({ khan: true }) });
-    list.push({ id: "horses", x: SPOTS.horses.x, y: SPOTS.horses.y + 65, icon: "🐎", label: game.horse ? `${game.horse.name} & ${P.horse.name}` : `${P.horse.name}'s horses`, go: () => setPanel({ horses: true }) });
-    list.push({ id: "konak", x: SPOTS.konak.x, y: SPOTS.konak.y + 165, icon: "🏛️", label: game.leader.phase === "vote" ? `Vote at ${T.hallName}!` : game.leader.phase === "campaign" ? `Stand for ${T.leaderTitle}` : `The ${T.hallName}`, go: () => setPanel({ konak: true }) });
+    list.push({ id: "masjid", x: curSpots.masjid.x, y: curSpots.masjid.y + 45, icon: "🕌", label: curPrayer && !prayedThis ? `Pray ${curPrayer.label} jama'ah` : "The Masjid", go: () => setPanel({ masjid: true }) });
+    list.push({ id: "bakery", x: curSpots.bakery.x, y: curSpots.bakery.y + 45, icon: "🫓", label: `Work: ${jobLabel("bakery", setting)}`, go: () => startJob("bakery") });
+    list.push({ id: "bazaar", x: curSpots.bazaar.x, y: curSpots.bazaar.y + 45, icon: "⚖️", label: `Work: ${jobLabel("bazaar", setting)}`, go: () => startJob("bazaar") });
+    list.push({ id: "grain", x: curSpots.grain.x, y: curSpots.grain.y + 45, icon: readyOrders ? "📜" : "🌾", label: readyOrders ? `Deliver Order (${readyOrders}!)` : `${P.grain.name}'s Mandi`, go: () => setPanel({ grain: true }) });
+    list.push({ id: "khan", x: curSpots.khan.x, y: curSpots.khan.y + 45, icon: "🐎", label: `Drive: ${jobLabel("carting", setting)}`, go: () => setPanel({ khan: true }) });
+    list.push({ id: "horses", x: curSpots.horses.x, y: curSpots.horses.y + 65, icon: "🐎", label: game.horse ? `${game.horse.name} & ${P.horse.name}` : `${P.horse.name}'s horses`, go: () => setPanel({ horses: true }) });
+    list.push({ id: "konak", x: curSpots.konak.x, y: curSpots.konak.y + 165, icon: "🏛️", label: game.leader.phase === "vote" ? `Vote at ${T.hallName}!` : game.leader.phase === "campaign" ? `Stand for ${T.leaderTitle}` : `The ${T.hallName}`, go: () => setPanel({ konak: true }) });
 
     for (const who of PEOPLE_KEYS) {
       if (who === "muhtar" && game.leader.phase !== "alive") continue;
       if (who === "rival" && game.leader.phase === "alive") continue;
-      const pos = NPC_POS[who];
+      const pos = curNpcPos[who];
       if (!pos) continue;
       const hasAsk = game.promise?.who === who;
       list.push({ id: `npc-${who}`, x: pos.x, y: pos.y + 12, icon: hasAsk ? "🤝" : "🗣️", label: `${hasAsk ? "Promise: " : ""}${P[who].name}`, go: () => openPerson(who) });
     }
     return list;
-  }, [game, liveBeds, curPrayer, prayedThis, setting, P, T, startJob, openPerson]);
+  }, [game, liveBeds, curPrayer, prayedThis, setting, M, curSpots, curField, curSquare, curNpcPos, P, T, startJob, openPerson]);
 
   const s = st.current;
   let near = null, best = REACH;
@@ -312,21 +436,22 @@ export default function World({ L, ui }) {
 
   const npcs3d = useMemo(() => {
     const out = [];
+    const cp = M.choicePos || { x: curSquare.x, y: curSquare.y };
     for (const who of PEOPLE_KEYS) {
       if (who === "muhtar" && game.leader.phase !== "alive") continue;
       if (who === "rival" && game.leader.phase === "alive") continue;
-      const pos = NPC_POS[who];
+      const pos = curNpcPos[who];
       if (!pos) continue;
       const bang = game.promise?.who === who ? (game.promise.status === "ask" ? "?" : "!") : null;
       out.push({ id: who, look: who, x: pos.x, y: pos.y, face: true, bang });
     }
-    if (game.choice) out.push({ id: "choice_giver", look: "teacher", x: SQUARE.x, y: SQUARE.y - 10, face: true, bang: "!" });
-    if (game.spouse) out.push({ id: "spouse", look: game.look === "man" ? "spouseW" : "spouseM", x: SPOTS.house.x - 95, y: SPOTS.house.y + 40, face: true });
+    if (game.choice) out.push({ id: "choice_giver", look: "teacher", x: cp.x, y: cp.y - 16, face: true, bang: "!" });
+    if (game.spouse) out.push({ id: "spouse", look: game.look === "man" ? "spouseW" : "spouseM", x: curSpots.house.x - 95, y: curSpots.house.y + 40, face: true });
     (game.kids || []).forEach((kid, i) => {
-      out.push({ id: `kid-${i}`, look: kid.boy ? "man" : "woman", x: SPOTS.house.x - 45 + i * 48, y: SPOTS.house.y + 55, face: true, kid: true });
+      out.push({ id: `kid-${i}`, look: kid.boy ? "man" : "woman", x: curSpots.house.x - 45 + i * 48, y: curSpots.house.y + 55, face: true, kid: true });
     });
     return out;
-  }, [game.leader.phase, game.promise, game.choice, game.spouse, game.kids, game.look]);
+  }, [game.leader.phase, game.promise, game.choice, game.spouse, game.kids, game.look, M, curSquare, curNpcPos, curSpots]);
 
   const guideItems = [
     ...(curPrayer && !prayedThis ? [{ id: "pray", done: false, icon: "🕌", label: `${curPrayer.label} jama'ah at masjid`, spot: spots.find((p) => p.id === "masjid") }] : []),
@@ -364,7 +489,7 @@ export default function World({ L, ui }) {
 
   useEffect(() => {
     let v = null;
-    try { v = createVillage(mountRef.current, MAP); } catch { setNoGl(true); return undefined; }
+    try { v = createVillage(mountRef.current, M); } catch { setNoGl(true); return undefined; }
     v3.current = v;
     return () => { v3.current = null; v.dispose(); };
   }, []);
@@ -373,19 +498,29 @@ export default function World({ L, ui }) {
 
   const layout = useMemo(() => ({
     setting,
-    S: SPOTS,
+    S: curSpots,
+    map: {
+      square: M.square,
+      field: M.field,
+      lamps: M.lamps,
+      roads: M.roads,
+      houses: M.houses,
+      trees: M.trees,
+      landmarks: M.landmarks,
+    },
     house: game.house || 1,
     night,
     beds: liveBeds.map((b) => ({ crop: b.crop, stage: b.stage })),
     season: game.season || null,
-  }), [setting, game.house, night, liveBeds, game.season]);
+  }), [setting, curSpots, M, game.house, night, liveBeds, game.season]);
   const layoutKey = JSON.stringify(layout);
-  useEffect(() => { v3.current?.setLayout(layout); }, [layoutKey, noGl]);
+  useEffect(() => { v3.current?.setLayout(layout); }, [layoutKey, noGl, layout]);
 
   useEffect(() => {
     let raf = 0, last = performance.now();
     const down = (e) => {
-      if (soundOn.current) startSound(skyOf(gameClock().min) === "night");
+      audioWoken.current = true;
+      if (soundOn.current) startSound(skyOf(gameClock().min) === "night", settingRef.current);
       s.keys[e.key.toLowerCase()] = true;
       if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(e.key.toLowerCase())) e.preventDefault();
     };
@@ -426,12 +561,12 @@ export default function World({ L, ui }) {
         s.phase += dt * (ridingRef.current ? 14 : 11) * Math.min(1, m);
         if (Math.floor(s.phase / Math.PI) !== Math.floor((s.phase - dt * 11) / Math.PI)) {
           s.puffs.push({ x: s.x, y: s.y, t: s.t });
-          if (soundOn.current) step();
+          if (soundOn.current) step(settingRef.current === "punjab" && ridingRef.current);
         }
       }
       if (ridingRef.current) s.horseAt = { x: s.x + 55, y: s.y + 15 };
       s.puffs = s.puffs.filter((p) => s.t - p.t < 0.7);
-      s.folk = Array.from({ length: 8 }, (_, i) => ({ ...folkAt(i, s.t), kid: i % 4 === 3 }));
+      s.folk = Array.from({ length: 8 }, (_, i) => ({ ...folkAt(i, s.t, stopsRef.current), kid: i % 4 === 3 }));
       s.dt = dt;
       const v = v3.current;
       if (v) {
@@ -589,10 +724,11 @@ export default function World({ L, ui }) {
         <span className="wd-grow" />
         <button type="button" className="wd-chip" onClick={() => nav("/life/journal")}>📔 Journal</button>
         <button type="button" className="wd-chip" onClick={() => {
+          audioWoken.current = true;
           const next = !sound;
           setSound(next);
           localStorage.setItem("deenhub_life_sound", next ? "on" : "off");
-          if (next) startSound(night); else stopSound();
+          if (next) startSound(night, setting); else stopSound();
         }} aria-label={sound ? "Sound off" : "Sound on"}>{sound ? "🔊" : "🔈"}</button>
         <button type="button" className="wd-chip" onClick={full} aria-label="Full screen">⛶</button>
       </div>
