@@ -28,6 +28,7 @@ import { REWARD_COLUMNS, REWARD_TABLES, rewardRoutes } from "./rewards.js";
 import { SPACE_TABLES, SPACE_COLUMNS, USERNAME_DOMAIN, spaceRoutes, validBirth } from "./spaces.js";
 import { PLAN_IDS } from "../src/plans.js";
 import { sharedPlan } from "./plans.js";
+import { LIFE_TABLES, lifeRoutes } from "./life.js";
 import { NOTIFY_TABLES, notifyRoutes, isQuizRoute, afterQuiz } from "./notify.js";
 import { SAFETY_TABLES, safetyRoutes, blocked, record, clearAttempts, clientIp, TOO_MANY_LOGINS, TOO_MANY_TRIES } from "./safety.js";
 
@@ -70,7 +71,7 @@ const SETUP = [
 let setupDone = false;
 async function ensureTables(env) {
   if (setupDone) return;
-  await env.DB.batch([...SETUP, ...COMPETITION_TABLES, ...XP_TABLES, ...DESK_TABLES, ...BOOKMARK_TABLES, ...COMMUNITY_TABLES, ...ACADEMY_TABLES, ...PUSH_TABLES, ...STORY_TABLES, ...LEVEL_TABLES, ...TRACKER_TABLES, ...SAFETY_TABLES, ...SPACE_TABLES, ...LIVE_TABLES, ...REPORT_TABLES, ...REWARD_TABLES, ...NOTIFY_TABLES].map((sql) => env.DB.prepare(sql)));
+  await env.DB.batch([...SETUP, ...COMPETITION_TABLES, ...XP_TABLES, ...DESK_TABLES, ...BOOKMARK_TABLES, ...COMMUNITY_TABLES, ...ACADEMY_TABLES, ...PUSH_TABLES, ...STORY_TABLES, ...LEVEL_TABLES, ...TRACKER_TABLES, ...SAFETY_TABLES, ...SPACE_TABLES, ...LIVE_TABLES, ...REPORT_TABLES, ...REWARD_TABLES, ...NOTIFY_TABLES, ...LIFE_TABLES].map((sql) => env.DB.prepare(sql)));
   // Columns added after launch. ALTER fails harmlessly if the column already exists.
   for (const sql of [
     "ALTER TABLE users ADD COLUMN xp INTEGER NOT NULL DEFAULT 0",
@@ -384,6 +385,7 @@ Object.assign(ROUTES, competitionRoutes({ json, readJson, currentUser, randomHex
   reportRoutes({ json, readJson, currentUser }),
   rewardRoutes({ json, currentUser }),
   notifyRoutes({ json, readJson, currentUser }),
+  lifeRoutes({ json, readJson, currentUser }),
   safetyRoutes({ json, readJson, currentUser, hashPassword, randomHex, sha256, safeEqual, startSession, publicUser, readCookie, SESSION_COOKIE }));
 
 export default {

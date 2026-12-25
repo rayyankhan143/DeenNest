@@ -1,4 +1,4 @@
-import { CertIcon, HandshakeIcon, SparkleIcon, LeafCheckIcon, PlateIcon, PrayerMatIcon, LanternIcon, BellIcon, CoinIcon, CrescentIcon, KhatmIcon, StarIcon, CalendarIcon, CompassIcon, MosqueIcon, CapIcon, PeopleIcon, TrophyIcon, BuddyIcon, DuasIcon, GridIcon, HadithIcon, HomeIcon, QuranIcon, SunnahIcon } from "./components/Icons.jsx";
+import { LifeIcon, CertIcon, HandshakeIcon, SparkleIcon, LeafCheckIcon, PlateIcon, PrayerMatIcon, LanternIcon, BellIcon, CoinIcon, CrescentIcon, KhatmIcon, StarIcon, CalendarIcon, CompassIcon, MosqueIcon, CapIcon, PeopleIcon, TrophyIcon, BuddyIcon, DuasIcon, GridIcon, HadithIcon, HomeIcon, QuranIcon, SunnahIcon } from "./components/Icons.jsx";
 
 // The five pillars of the app. "piece" is the build step each one arrives in.
 export const PILLARS = [
@@ -176,6 +176,25 @@ export const SECTIONS = [
           sub("/community/friends", "Friends", "Find people by name or Deen ID", PeopleIcon),
           sub("/community/groups", "Groups", "Study circles and family groups", PeopleIcon),
           sub("/community/chat", "Chat", "Messages with friends and groups", BuddyIcon),
+        ],
+      },
+    ],
+  },
+  {
+    // My Life: from peasant to town leader (src/life/). Opens the game itself.
+    path: "/life",
+    label: "My Life",
+    short: "My Life",
+    arabic: "حياتي",
+    icon: LifeIcon,
+    direct: true,
+    blurb: "Start as a peasant in an 1850s Ottoman town, earn a good name and stand for muhtar.",
+    match: ["/life"],
+    groups: [
+      {
+        items: [
+          sub("/life", "My town", "Farm, work, meet people and make today's choice", LifeIcon),
+          sub("/life/journal", "Journal", "Your choices, tawbah and weekly reflection", HadithIcon),
         ],
       },
     ],

@@ -67,6 +67,7 @@ const Classes = page(() => import("./spaces/Classes.jsx"));
 const LivePlay = page(() => import("./spaces/LiveQuiz.jsx"));
 const Programs = page(() => import("./spaces/Programs.jsx"));
 const Courses = page(() => import("./spaces/Courses.jsx"));
+const Life = page(() => import("./life/Life.jsx"));
 
 export default function App() {
   return (
@@ -84,7 +85,7 @@ export default function App() {
       {/* The app itself, only after logging in */}
       <Route element={<RequireAuth><Layout /></RequireAuth>}>
         <Route path="/home" element={<Home />} />
-        {SECTIONS.map((s) => <Route key={s.path} path={s.path} element={<Section section={s} />} />)}
+        {SECTIONS.filter((s) => !s.direct).map((s) => <Route key={s.path} path={s.path} element={<Section section={s} />} />)}
         <Route path="/settings" element={<Settings />} />
         <Route path="/install" element={<InstallPage />} />
         <Route path="/quran/*" element={<QuranTab />} />
@@ -124,6 +125,7 @@ export default function App() {
         <Route path="/quiz/:code" element={<LivePlay />} />
         <Route path="/programs/*" element={<Programs />} />
         <Route path="/courses/*" element={<Courses />} />
+        <Route path="/life/*" element={<Life />} />
         {PILLARS.filter((p) => !p.live).map((p) => (
           <Route key={p.path} path={p.path.slice(1) + "/*"} element={<ComingSoon pillar={p} />} />
         ))}

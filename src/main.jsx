@@ -31,6 +31,7 @@ import "./polish.css";
 import "./premium.css";
 import "./pages/prizes.css";
 import "./gifts/gifts.css";
+import "./life/life.css";
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
